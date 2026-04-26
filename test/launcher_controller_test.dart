@@ -109,7 +109,7 @@ void main() {
 
     expect(fixture.controller.gameVersion, isEmpty);
     expect(fixture.controller.view, LauncherView.menu);
-    expect(fixture.controller.dialogRequest?.content, 'Game uninstalled.');
+    expect(fixture.controller.dialogRequest?.content, '游戏已卸载。');
     expect(fixture.settings.downloadPath, isEmpty);
   });
 

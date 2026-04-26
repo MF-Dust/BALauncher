@@ -37,15 +37,15 @@ void main() {
     await tester.tap(find.byIcon(Icons.settings));
     await tester.pumpAndSettle();
 
-    expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Current game version'), findsOneWidget);
-    expect(find.text('Close behavior'), findsOneWidget);
-    expect(find.text('Proxy'), findsOneWidget);
-    expect(find.text('Game launch path'), findsOneWidget);
-    expect(find.text('Repair'), findsOneWidget);
-    expect(find.text('About'), findsOneWidget);
-    expect(find.text('Update Game'), findsOneWidget);
-    expect(find.text('Full Repair'), findsOneWidget);
+    expect(find.text('设置'), findsOneWidget);
+    expect(find.text('当前游戏版本'), findsOneWidget);
+    expect(find.text('关闭行为'), findsOneWidget);
+    expect(find.text('代理'), findsOneWidget);
+    expect(find.text('游戏启动路径'), findsOneWidget);
+    expect(find.text('修复'), findsOneWidget);
+    expect(find.text('关于'), findsOneWidget);
+    expect(find.text('更新游戏'), findsOneWidget);
+    expect(find.text('完整修复'), findsOneWidget);
   });
 
   testWidgets('notice dialog ignores outside taps when close is disabled', (
@@ -60,22 +60,22 @@ void main() {
 
     controller.dialogRequest = const LauncherDialogRequest(
       id: 1,
-      title: 'Announcement',
-      content: 'Pinned notice',
+      title: '公告',
+      content: '固定公告',
       style: LauncherDialogStyle.notice,
-      confirmText: 'I acknowledge',
+      confirmText: '我已知晓',
       closeable: false,
     );
     controller.notifyListeners();
     await tester.pump();
     await tester.pumpAndSettle();
 
-    expect(find.text('Pinned notice'), findsOneWidget);
+    expect(find.text('固定公告'), findsOneWidget);
 
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
 
-    expect(find.text('Pinned notice'), findsOneWidget);
+    expect(find.text('固定公告'), findsOneWidget);
   });
 
   testWidgets('banner navigation appears on hover', (tester) async {

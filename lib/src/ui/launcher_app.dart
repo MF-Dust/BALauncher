@@ -38,7 +38,6 @@ class LauncherApp extends StatelessWidget {
           secondary: _yellow,
           surface: const Color(0xfff7f9fc),
         ),
-        fontFamily: 'Segoe UI',
       ),
       home: _LauncherShell(controller: controller, onExit: onExit),
     );
@@ -96,10 +95,10 @@ class _LauncherShellState extends State<_LauncherShell> with WindowListener {
         context,
         LauncherDialogRequest(
           id: -1,
-          title: 'Close launcher?',
-          content: 'The current operation will pause.',
-          confirmText: 'Close',
-          cancelText: 'Cancel',
+          title: '关闭启动器？',
+          content: '当前任务将会暂停。',
+          confirmText: '关闭',
+          cancelText: '取消',
           closeable: false,
         ),
       );
@@ -188,7 +187,7 @@ class _LauncherMessageDialog extends StatelessWidget {
               right: 8,
               top: 8,
               child: IconButton(
-                tooltip: 'Close',
+                tooltip: '关闭',
                 onPressed: () => Navigator.pop(context, request.closeAction),
                 icon: const Icon(Icons.close, size: 20),
               ),
@@ -517,7 +516,7 @@ class _MenuView extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        'Need ${controller.gameSize}    Available ${controller.freeSpace}',
+                        '需要空间 ${controller.gameSize}    可用空间 ${controller.freeSpace}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -529,7 +528,7 @@ class _MenuView extends StatelessWidget {
                     ),
                     const SizedBox(width: 16),
                     _LinkText(
-                      text: 'Select installed game',
+                      text: '选择已安装游戏',
                       onTap: controller.selectInstalledGame,
                     ),
                   ],
@@ -548,14 +547,14 @@ class _MenuView extends StatelessWidget {
                     child: Row(
                       children: [
                         const Text(
-                          'Choose Path',
+                          '选择路径',
                           style: TextStyle(color: _textPrimary, fontSize: 14),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             controller.gamePath.isEmpty
-                                ? 'Choose Path'
+                                ? '选择路径'
                                 : controller.gamePath,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -566,7 +565,7 @@ class _MenuView extends StatelessWidget {
                           ),
                         ),
                         const Text(
-                          'Change',
+                          '更改',
                           style: TextStyle(
                             color: _textPrimary,
                             fontWeight: FontWeight.w500,
@@ -587,7 +586,7 @@ class _MenuView extends StatelessWidget {
             child: _YellowButton(
               onPressed: () => controller.startDownload(repair: false),
               textStyle: const TextStyle(fontSize: 20),
-              child: const Text('Install'),
+              child: const Text('安装'),
             ),
           ),
         ],
@@ -646,7 +645,7 @@ class _ControlViewState extends State<_ControlView> {
             right: 16,
             bottom: -20,
             child: Text(
-              'Version ${controller.gameVersion}',
+              '版本 ${controller.gameVersion}',
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.5),
                 fontSize: 14,
@@ -678,8 +677,8 @@ class _DownloadView extends StatelessWidget {
         children: [
           Text(
             loading
-                ? 'Preparing download resources'
-                : 'Downloading game resources ${progress.progress}% (${progress.downloadedSize}/${progress.totalSize})',
+                ? '正在准备下载资源'
+                : '正在下载游戏资源 ${progress.progress}% (${progress.downloadedSize}/${progress.totalSize})',
             style: const TextStyle(color: _textPrimary, fontSize: 16),
           ),
           const SizedBox(height: 12),
@@ -698,14 +697,14 @@ class _DownloadView extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Speed ${progress.speed}    Remaining ${progress.remaining}',
+                          '速度 ${progress.speed}    剩余时间 ${progress.remaining}',
                           style: const TextStyle(
                             color: _textSecondary,
                             fontSize: 14,
                           ),
                         ),
                         Text(
-                          'Version ${controller.gameVersion}',
+                          '版本 ${controller.gameVersion}',
                           style: const TextStyle(
                             color: _textSecondary,
                             fontSize: 14,
@@ -780,7 +779,7 @@ class _ProgressView extends StatelessWidget {
                       children: [
                         Text(
                           progress.speed.isNotEmpty
-                              ? 'Extract Speed ${progress.speed}    Remaining ${progress.remaining}'
+                              ? '解压速度 ${progress.speed}    剩余时间 ${progress.remaining}'
                               : '',
                           style: const TextStyle(
                             color: _textSecondary,
@@ -788,7 +787,7 @@ class _ProgressView extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Version ${controller.gameVersion}',
+                          '版本 ${controller.gameVersion}',
                           style: const TextStyle(
                             color: _textSecondary,
                             fontSize: 14,
@@ -816,17 +815,17 @@ class _ProgressView extends StatelessWidget {
   }
 
   String _stageLabel(ProgressStage stage) {
-    if (controller.uninstalling) return 'Uninstalling, please wait';
+    if (controller.uninstalling) return '正在卸载，请稍候';
     return switch (stage) {
-      ProgressStage.updateTips => 'Getting update information',
-      ProgressStage.updateCheck => 'Checking update files',
-      ProgressStage.repairCheck => 'Checking local resources',
-      ProgressStage.repairConfirm => 'Confirming repair files',
-      ProgressStage.checkGame => 'Verifying files',
-      ProgressStage.installGame => 'Installing game',
-      ProgressStage.done => 'Done',
-      ProgressStage.error => 'Error',
-      ProgressStage.idle => 'Working',
+      ProgressStage.updateTips => '正在获取更新信息',
+      ProgressStage.updateCheck => '正在检查更新文件',
+      ProgressStage.repairCheck => '正在检查本地资源',
+      ProgressStage.repairConfirm => '正在确认修复文件',
+      ProgressStage.checkGame => '正在校验文件',
+      ProgressStage.installGame => '正在安装游戏',
+      ProgressStage.done => '完成',
+      ProgressStage.error => '错误',
+      ProgressStage.idle => '处理中',
     };
   }
 }
@@ -1326,7 +1325,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 Row(
                   children: [
                     const Text(
-                      'Settings',
+                      '设置',
                       style: TextStyle(
                         color: Colors.black,
                         fontSize: 18,
@@ -1335,7 +1334,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                     ),
                     const Spacer(),
                     IconButton(
-                      tooltip: 'Close',
+                      tooltip: '关闭',
                       onPressed: () => Navigator.pop(context),
                       icon: const Icon(Icons.close, color: Color(0xff656565)),
                     ),
@@ -1349,10 +1348,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       children: [
                         _SettingsItem(
                           icon: Icons.info,
-                          title: 'Current game version',
+                          title: '当前游戏版本',
                           content: controller.hasGame
                               ? controller.gameUpdateAvailable
-                                    ? '${controller.gameVersion} (latest: ${controller.latestGameVersion})'
+                                    ? '${controller.gameVersion}（最新：${controller.latestGameVersion}）'
                                     : controller.gameVersion
                               : '-',
                           operation: _YellowButton(
@@ -1364,22 +1363,22 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                                     controller.startDownload(repair: false);
                                   }
                                 : null,
-                            child: const Text('Update Game'),
+                            child: const Text('更新游戏'),
                           ),
                         ),
                         _SettingsItem(
                           icon: Icons.power_settings_new,
-                          title: 'Close behavior',
+                          title: '关闭行为',
                           contentWidget: SegmentedButton<String>(
                             showSelectedIcon: false,
                             segments: const [
                               ButtonSegment(
                                 value: 'minimize',
-                                label: Text('Minimize to tray'),
+                                label: Text('最小化到托盘'),
                               ),
                               ButtonSegment(
                                 value: 'exit',
-                                label: Text('Exit launcher'),
+                                label: Text('退出启动器'),
                               ),
                             ],
                             selected: {_closeChoice},
@@ -1391,17 +1390,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                         ),
                         _SettingsItem(
                           icon: Icons.dns,
-                          title: 'Proxy',
+                          title: '代理',
                           contentWidget: SegmentedButton<ProxyMode>(
                             showSelectedIcon: false,
                             segments: const [
                               ButtonSegment(
                                 value: ProxyMode.direct,
-                                label: Text('Direct'),
+                                label: Text('直连'),
                               ),
                               ButtonSegment(
                                 value: ProxyMode.system,
-                                label: Text('System proxy'),
+                                label: Text('系统代理'),
                               ),
                             ],
                             selected: {_proxy},
@@ -1410,14 +1409,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                               controller.setProxyMode(_proxy);
                             },
                           ),
-                          bottom:
-                              'Restart the game client for proxy changes to apply.',
+                          bottom: '代理设置会在重新启动游戏客户端后生效。',
                         ),
                         _SettingsItem(
                           icon: Icons.folder,
-                          title: 'Game launch path',
-                          content:
-                              'Choose a path if the game was not detected.',
+                          title: '游戏启动路径',
+                          content: '如果未检测到游戏，请选择路径。',
                           bottomWidget: Row(
                             children: [
                               Expanded(
@@ -1456,7 +1453,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                                         ),
                                         if (!controller.hasGame)
                                           const Text(
-                                            'Change Path',
+                                            '更改路径',
                                             style: TextStyle(
                                               color: _textPrimary,
                                               decoration:
@@ -1471,7 +1468,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                               if (controller.hasGame) ...[
                                 const SizedBox(width: 24),
                                 _LinkText(
-                                  text: 'Uninstall Game',
+                                  text: '卸载游戏',
                                   color: const Color(0xffd02c2c),
                                   onTap: () => _confirmUninstall(context),
                                 ),
@@ -1481,22 +1478,20 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                         ),
                         _SettingsItem(
                           icon: Icons.build,
-                          title: 'Repair',
-                          content:
-                              'Run a full repair if the game cannot run normally.',
+                          title: '修复',
+                          content: '如果游戏无法正常运行，请执行完整修复。',
                           operation: _YellowButton(
                             onPressed: controller.hasGame && !controller.busy
                                 ? () => _confirmRepair(context)
                                 : null,
-                            child: const Text('Full Repair'),
+                            child: const Text('完整修复'),
                           ),
-                          bottom:
-                              'The repair may take a long time. Avoid running other disk-heavy tasks while it is working.',
+                          bottom: '修复可能需要较长时间，期间请尽量避免运行其他占用磁盘的任务。',
                         ),
                         if (controller.aboutEnabled)
                           _SettingsItem(
                             icon: Icons.article,
-                            title: 'About',
+                            title: '关于',
                             contentWidget: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -1505,7 +1500,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                                   children: [
                                     if (controller.aboutProtocol.isNotEmpty)
                                       _LinkText(
-                                        text: 'User Agreement',
+                                        text: '用户协议',
                                         color: const Color(0xff3a7cff),
                                         onTap: () => controller.openExternalUrl(
                                           controller.aboutProtocol,
@@ -1513,7 +1508,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                                       ),
                                     if (controller.aboutPrivacy.isNotEmpty)
                                       _LinkText(
-                                        text: 'Privacy Policy',
+                                        text: '隐私政策',
                                         color: const Color(0xff3a7cff),
                                         onTap: () => controller.openExternalUrl(
                                           controller.aboutPrivacy,
@@ -1546,10 +1541,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                   children: [
                     TextButton(
                       onPressed: controller.checkLauncherUpdate,
-                      child: const Text('Check Launcher Update'),
+                      child: const Text('检查启动器更新'),
                     ),
                     Text(
-                      'Current launcher version: ${controller.clientVersion}',
+                      '当前启动器版本：${controller.clientVersion}',
                       style: const TextStyle(
                         color: Color(0xffaaaaaa),
                         fontSize: 12,
@@ -1571,11 +1566,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       context,
       const LauncherDialogRequest(
         id: -2,
-        title: 'Reminder',
-        content:
-            'The repair process may take a long time, and interrupting it may result in missing or damaged files.',
-        confirmText: 'Confirm',
-        cancelText: 'Cancel',
+        title: '提示',
+        content: '修复过程可能需要较长时间，中断修复可能导致文件缺失或损坏。',
+        confirmText: '确认',
+        cancelText: '取消',
         closeable: false,
       ),
     );
@@ -1590,12 +1584,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       context,
       LauncherDialogRequest(
         id: -3,
-        title: 'Uninstall game?',
-        content:
-            'After uninstalling, the game content must be downloaded again.',
+        title: '卸载游戏？',
+        content: '卸载后需要重新下载游戏内容。',
         style: LauncherDialogStyle.mini,
-        confirmText: 'Uninstall',
-        cancelText: 'Cancel',
+        confirmText: '卸载',
+        cancelText: '取消',
         highlightContent: controller.gamePath,
         closeable: false,
       ),

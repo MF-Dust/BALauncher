@@ -18,12 +18,32 @@ void main() {
         'data': {
           'news': [
             {
-              'typeLabel': 'News',
+              'typeLabel': 'メンテナンス',
               'rows': [
                 {
                   'title': 'Maintenance',
                   'publishTime': '2026-04-26T00:00:00Z',
                   'link': 'https://example.test/news',
+                },
+              ],
+            },
+            {
+              'typeLabel': 'お知らせ',
+              'rows': [
+                {
+                  'title': 'Notice',
+                  'publishTime': '2026-04-27T00:00:00Z',
+                  'link': 'https://example.test/notice',
+                },
+              ],
+            },
+            {
+              'typeLabel': 'イベント',
+              'rows': [
+                {
+                  'title': 'Event news',
+                  'publishTime': '2026-04-28T00:00:00Z',
+                  'link': 'https://example.test/event-news',
                 },
               ],
             },
@@ -36,9 +56,13 @@ void main() {
     expect(content.bannerInterval, const Duration(seconds: 7));
     expect(content.banners.single.title, 'Event');
     expect(content.banners.single.linkUrl, 'https://example.test/event');
-    expect(content.newsCategories, hasLength(2));
-    expect(content.newsCategories.last.label, 'News');
-    expect(content.newsCategories.last.items.single.date, '2026/04/26');
+    expect(content.newsCategories.map((category) => category.label), [
+      '全部',
+      '维护',
+      '公告',
+      '活动',
+    ]);
+    expect(content.newsCategories[1].items.single.date, '2026/04/26');
   });
 
   test(

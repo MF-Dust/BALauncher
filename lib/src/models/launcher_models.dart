@@ -60,7 +60,7 @@ class LauncherDialogRequest {
     required this.title,
     required this.content,
     this.style = LauncherDialogStyle.message,
-    this.confirmText = 'Confirm',
+    this.confirmText = '确认',
     this.cancelText,
     this.confirmAction = LauncherDialogAction.none,
     this.cancelAction = LauncherDialogAction.cancel,
@@ -245,7 +245,9 @@ List<NewsCategory> parseNewsCategories(Map<String, dynamic>? data) {
     final groups = (newsList['data'] as Map)['news'];
     if (groups is List) {
       for (final group in groups.whereType<Map>()) {
-        final label = group['typeLabel']?.toString() ?? '';
+        final label = _normalizeNewsCategoryLabel(
+          group['typeLabel']?.toString() ?? '',
+        );
         final rows = group['rows'];
         final items = rows is List
             ? rows
@@ -270,7 +272,9 @@ List<NewsCategory> parseNewsCategories(Map<String, dynamic>? data) {
   final notices = data['notice_list'];
   if (result.isEmpty && notices is List) {
     for (final group in notices.whereType<Map>()) {
-      final label = group['notice_type']?.toString() ?? '';
+      final label = _normalizeNewsCategoryLabel(
+        group['notice_type']?.toString() ?? '',
+      );
       final rows = group['notice_detail_list'];
       final items = rows is List
           ? rows
@@ -292,8 +296,8 @@ List<NewsCategory> parseNewsCategories(Map<String, dynamic>? data) {
   }
 
   final allItems = result.expand((category) => category.items).toList();
-  if (allItems.isEmpty || result.any((c) => c.label == 'すべて')) return result;
-  return [NewsCategory(label: 'すべて', items: allItems), ...result];
+  if (allItems.isEmpty || result.any((c) => c.label == '全部')) return result;
+  return [NewsCategory(label: '全部', items: allItems), ...result];
 }
 
 List<SocialLink> parseSocialLinks(Map<String, dynamic>? data) {
@@ -336,6 +340,16 @@ String _formatNewsDate(dynamic value) {
   final month = date.month.toString().padLeft(2, '0');
   final day = date.day.toString().padLeft(2, '0');
   return '${date.year}/$month/$day';
+}
+
+String _normalizeNewsCategoryLabel(String label) {
+  return switch (label.trim()) {
+    'すべて' || '全部' => '全部',
+    'メンテナンス' => '维护',
+    'お知らせ' => '公告',
+    'イベント' => '活动',
+    _ => label,
+  };
 }
 
 SupportContact _parseSupportContact(Map<String, dynamic>? data) {

@@ -174,12 +174,10 @@ class LauncherController extends ChangeNotifier {
       }
       if (info.notice.shouldShow) {
         _queueDialog(
-          title: 'Announcement',
+          title: '公告',
           content: info.notice.content,
           style: LauncherDialogStyle.notice,
-          confirmText: info.notice.exitLauncherOpen
-              ? 'I acknowledge. Exit the launcher.'
-              : 'I acknowledge',
+          confirmText: info.notice.exitLauncherOpen ? '我已知晓，退出启动器' : '我已知晓',
           confirmAction: info.notice.exitLauncherOpen
               ? LauncherDialogAction.exitLauncher
               : LauncherDialogAction.none,
@@ -442,11 +440,10 @@ class LauncherController extends ChangeNotifier {
         await windowManager.minimize();
       case GameStartResult.damaged:
         _queueDialog(
-          title: 'Reminder',
-          content:
-              'Game files are damaged. Try a quick repair before launching.',
-          confirmText: 'Quick Repair',
-          cancelText: 'Cancel',
+          title: '提示',
+          content: '游戏文件已损坏，请先尝试快速修复。',
+          confirmText: '快速修复',
+          cancelText: '取消',
           confirmAction: LauncherDialogAction.quickRepair,
           closeable: false,
         );
@@ -483,9 +480,9 @@ class LauncherController extends ChangeNotifier {
       gameVersion = '';
       view = LauncherView.menu;
       _queueDialog(
-        title: 'Reminder',
-        content: 'Game uninstalled.',
-        confirmText: 'Confirm',
+        title: '提示',
+        content: '游戏已卸载。',
+        confirmText: '确认',
         notify: false,
       );
     } else {
@@ -579,10 +576,10 @@ class LauncherController extends ChangeNotifier {
 
   void _queueNeedUpdate({bool notify = true}) {
     _queueDialog(
-      title: 'Reminder',
-      content: 'A game update is required before launch.',
-      confirmText: 'Update',
-      cancelText: 'Cancel',
+      title: '提示',
+      content: '启动游戏前需要先更新。',
+      confirmText: '更新',
+      cancelText: '取消',
       confirmAction: LauncherDialogAction.updateGame,
       cancelAction: LauncherDialogAction.exitLauncher,
       closeable: false,
@@ -595,62 +592,60 @@ class LauncherController extends ChangeNotifier {
     switch (kind) {
       case LauncherErrorKind.noSpace:
         _queueDialog(
-          title: 'Reminder',
-          content:
-              'There is not enough disk space. Clean up the target drive and try again.',
-          confirmText: 'Confirm',
+          title: '提示',
+          content: '磁盘空间不足，请清理目标磁盘后重试。',
+          confirmText: '确认',
           closeable: false,
           notify: notify,
         );
       case LauncherErrorKind.network:
       case LauncherErrorKind.downloadFailed:
         _queueDialog(
-          title: 'Reminder',
-          content: 'Network error. Please check your network settings.',
-          confirmText: 'Retry',
-          cancelText: 'Cancel',
+          title: '提示',
+          content: '网络错误，请检查网络设置后重试。',
+          confirmText: '重试',
+          cancelText: '取消',
           confirmAction: LauncherDialogAction.retryDownload,
           closeable: false,
           notify: notify,
         );
       case LauncherErrorKind.manifest:
         _queueDialog(
-          title: 'Reminder',
-          content: 'Failed to request game update resources.',
-          confirmText: 'Retry',
-          cancelText: 'Cancel',
+          title: '提示',
+          content: '请求游戏更新资源失败。',
+          confirmText: '重试',
+          cancelText: '取消',
           confirmAction: LauncherDialogAction.retryDownload,
           closeable: false,
           notify: notify,
         );
       case LauncherErrorKind.noGame:
         _queueDialog(
-          title: 'Reminder',
-          content:
-              'Unable to find the game files. Please check the selected path.',
-          confirmText: 'Confirm',
+          title: '提示',
+          content: '未找到游戏文件，请检查选择的路径。',
+          confirmText: '确认',
           notify: notify,
         );
       case LauncherErrorKind.uninstallRunning:
         _queueDialog(
-          title: 'Reminder',
-          content: 'Uninstallation failed because the game is running.',
-          confirmText: 'Confirm',
+          title: '提示',
+          content: '游戏正在运行，卸载失败。',
+          confirmText: '确认',
           notify: notify,
         );
       case LauncherErrorKind.launcherUpdateUnavailable:
         _queueDialog(
-          title: 'Reminder',
-          content: 'Launcher update feed is not configured yet.',
-          confirmText: 'Confirm',
+          title: '提示',
+          content: '暂未配置启动器更新源。',
+          confirmText: '确认',
           notify: notify,
         );
       case LauncherErrorKind.system:
       case LauncherErrorKind.uninstallFailed:
         _queueDialog(
-          title: 'Reminder',
-          content: 'System error. Check file permissions and try again.',
-          confirmText: 'Confirm',
+          title: '提示',
+          content: '系统错误，请检查文件权限后重试。',
+          confirmText: '确认',
           notify: notify,
         );
       case LauncherErrorKind.none:
@@ -664,7 +659,7 @@ class LauncherController extends ChangeNotifier {
     required String title,
     required String content,
     LauncherDialogStyle style = LauncherDialogStyle.message,
-    String confirmText = 'Confirm',
+    String confirmText = '确认',
     String? cancelText,
     LauncherDialogAction confirmAction = LauncherDialogAction.none,
     LauncherDialogAction cancelAction = LauncherDialogAction.cancel,
