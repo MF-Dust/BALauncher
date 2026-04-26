@@ -10,6 +10,7 @@ import '../services/download_service.dart';
 import '../services/game_service.dart';
 import '../services/launcher_api.dart';
 import '../services/log_service.dart';
+import '../services/proton_service.dart';
 import '../services/proxy_service.dart';
 import '../services/settings_store.dart';
 import '../services/update_service.dart';
@@ -22,6 +23,7 @@ class LauncherController extends ChangeNotifier {
     required LauncherApi api,
     required GameService gameService,
     required DownloadService downloadService,
+    required ProtonService protonService,
     required UpdateService updateService,
     LogService? logger,
   }) : _settings = settings,
@@ -29,6 +31,7 @@ class LauncherController extends ChangeNotifier {
        _api = api,
        _gameService = gameService,
        _downloadService = downloadService,
+       _protonService = protonService,
        _updateService = updateService,
        _logger = logger;
 
@@ -37,6 +40,7 @@ class LauncherController extends ChangeNotifier {
   final LauncherApi _api;
   final GameService _gameService;
   final DownloadService _downloadService;
+  final ProtonService _protonService;
   final UpdateService _updateService;
   final LogService? _logger;
 
@@ -46,8 +50,10 @@ class LauncherController extends ChangeNotifier {
   InstallProgress installProgress = const InstallProgress();
   LauncherDialogRequest? dialogRequest;
   LauncherUpdateInfo launcherUpdate = const LauncherUpdateInfo();
+  ProtonTask protonTask = const ProtonTask();
   LauncherErrorKind lastError = LauncherErrorKind.none;
   ProxyMode proxyMode = ProxyMode.direct;
+  ProtonProvider protonProvider = ProtonProvider.dwproton;
   String clientVersion = '';
   String gameVersion = '';
   String latestGameVersion = '';
@@ -68,9 +74,16 @@ class LauncherController extends ChangeNotifier {
   List<NewsCategory> newsCategories = const [];
   List<SocialLink> socialLinks = const [];
   SupportContact supportContact = const SupportContact();
+  List<ProtonRelease> protonReleases = const [];
+  List<ProtonInstall> protonInstalls = const [];
   bool bannerLoop = false;
   Duration bannerInterval = const Duration(seconds: 5);
   String selectedNewsCategory = '';
+  String selectedProtonId = '';
+  String protonLocalPath = '';
+  String protonPrefixPath = '';
+  bool umuAvailable = false;
+  String umuPath = 'umu-run';
   var _dialogId = 0;
   var _lastDownloadRepair = false;
   var _downloadPauseRequested = false;
@@ -80,7 +93,12 @@ class LauncherController extends ChangeNotifier {
       hasGame &&
       latestGameVersion.isNotEmpty &&
       versionCompare(gameVersion, latestGameVersion) < 0;
-  bool get busy => initializing || task.active || view == LauncherView.progress;
+  bool get protonSupported => _protonService.supported;
+  bool get busy =>
+      initializing ||
+      task.active ||
+      protonTask.active ||
+      view == LauncherView.progress;
 
   Future<void> initialize() async {
     initializing = true;
@@ -100,6 +118,7 @@ class LauncherController extends ChangeNotifier {
 
     await Future.wait([
       refreshFreeSpace(),
+      _loadProtonState(),
       _loadClientInfo(),
       _loadGameInfoAndState(),
       _loadLauncherContent(),
@@ -122,6 +141,25 @@ class LauncherController extends ChangeNotifier {
       task = const DownloadTask();
     }
     notifyListeners();
+  }
+
+  Future<void> _loadProtonState() async {
+    protonLocalPath = _settings.protonLocalPath;
+    selectedProtonId = _settings.protonSelectedId;
+    if (!protonSupported) return;
+    protonPrefixPath = _settings.protonPrefixPath;
+    if (protonPrefixPath.isEmpty) {
+      protonPrefixPath = await _protonService.defaultPrefixPath();
+    }
+    protonInstalls = await _protonService.installedProtons();
+    final umu = await _protonService.detectUmu();
+    umuAvailable = umu.available;
+    umuPath = umu.path;
+    final selectedExists = _protonInstallForId(selectedProtonId) != null;
+    if (!selectedExists && protonInstalls.isNotEmpty) {
+      selectedProtonId = protonInstalls.first.id;
+      await _settings.setProtonSelectedId(selectedProtonId);
+    }
   }
 
   Future<void> _loadLauncherContent() async {
@@ -433,11 +471,23 @@ class LauncherController extends ChangeNotifier {
     } catch (error, stackTrace) {
       await _logger?.error('start game update check', error, stackTrace);
     }
-    final result = await _gameService.startGame(config, gamePath);
+    final proton = protonSupported ? await _protonLaunchConfig() : null;
+    if (protonSupported && proton == null) {
+      _queueError(LauncherErrorKind.protonUnavailable, notify: false);
+      notifyListeners();
+      return;
+    }
+    final result = await _gameService.startGame(
+      config,
+      gamePath,
+      proton: proton,
+    );
     switch (result) {
       case GameStartResult.started:
         await _logger?.info('start game', gamePath);
-        await windowManager.minimize();
+        try {
+          await windowManager.minimize();
+        } catch (_) {}
       case GameStartResult.damaged:
         _queueDialog(
           title: '提示',
@@ -511,6 +561,125 @@ class LauncherController extends ChangeNotifier {
 
   String get closeChoice => _settings.closeChoice;
 
+  Future<void> refreshProtonReleases(ProtonProvider provider) async {
+    if (provider == ProtonProvider.local) {
+      protonProvider = provider;
+      protonReleases = const [];
+      notifyListeners();
+      return;
+    }
+    if (!protonSupported) {
+      _queueError(LauncherErrorKind.protonUnavailable);
+      return;
+    }
+    protonProvider = provider;
+    protonTask = ProtonTask(
+      state: ProtonTaskState.refreshing,
+      message: '正在获取 Proton 版本列表',
+    );
+    notifyListeners();
+    try {
+      protonReleases = await _protonService.fetchReleases(provider);
+      protonTask = const ProtonTask();
+    } catch (error, stackTrace) {
+      await _logger?.error('proton releases', error, stackTrace);
+      protonTask = const ProtonTask(state: ProtonTaskState.failed);
+      _queueError(LauncherErrorKind.protonDownloadFailed, notify: false);
+    }
+    notifyListeners();
+  }
+
+  Future<void> installProton(ProtonRelease release) async {
+    if (!protonSupported || protonTask.active) return;
+    protonTask = ProtonTask(
+      state: ProtonTaskState.downloading,
+      releaseId: release.id,
+      displayName: release.displayName,
+      message: '正在下载 Proton',
+    );
+    notifyListeners();
+    try {
+      final install = await _protonService.installRelease(
+        release,
+        onProgress: (task) {
+          protonTask = task;
+          notifyListeners();
+        },
+      );
+      protonInstalls = await _protonService.installedProtons();
+      selectedProtonId = install.id;
+      await _settings.setProtonSelectedId(selectedProtonId);
+      protonTask = const ProtonTask(
+        state: ProtonTaskState.done,
+        progress: 100,
+        message: 'Proton 已安装',
+      );
+    } on ProtonAborted {
+      protonTask = const ProtonTask();
+    } on ProtonFailure catch (error) {
+      await _logger?.error('proton install', error);
+      protonTask = const ProtonTask(state: ProtonTaskState.failed);
+      _queueError(error.kind, notify: false);
+    } catch (error, stackTrace) {
+      await _logger?.error('proton install', error, stackTrace);
+      protonTask = const ProtonTask(state: ProtonTaskState.failed);
+      _queueError(LauncherErrorKind.protonExtractFailed, notify: false);
+    }
+    notifyListeners();
+  }
+
+  Future<void> removeProton(ProtonInstall install) async {
+    if (install.local || protonTask.active) return;
+    await _protonService.removeInstall(install);
+    protonInstalls = await _protonService.installedProtons();
+    if (selectedProtonId == install.id) {
+      selectedProtonId = protonInstalls.isEmpty ? '' : protonInstalls.first.id;
+      if (selectedProtonId.isEmpty) {
+        await _settings.clearProtonSelectedId();
+      } else {
+        await _settings.setProtonSelectedId(selectedProtonId);
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> selectProton(String id) async {
+    selectedProtonId = id;
+    await _settings.setProtonSelectedId(id);
+    notifyListeners();
+  }
+
+  Future<void> chooseLocalProton() async {
+    if (!protonSupported) return;
+    final selected = await _protonService.chooseDirectory(protonLocalPath);
+    if (selected == null || selected.isEmpty) return;
+    if (!_protonService.isValidProtonPath(selected)) {
+      _queueError(LauncherErrorKind.protonUnavailable);
+      return;
+    }
+    protonLocalPath = selected;
+    selectedProtonId = ProtonInstall.local(selected).id;
+    await _settings.setProtonLocalPath(selected);
+    await _settings.setProtonSelectedId(selectedProtonId);
+    notifyListeners();
+  }
+
+  Future<void> chooseProtonPrefix() async {
+    if (!protonSupported) return;
+    final selected = await _protonService.chooseDirectory(protonPrefixPath);
+    if (selected == null || selected.isEmpty) return;
+    protonPrefixPath = selected;
+    await _settings.setProtonPrefixPath(selected);
+    notifyListeners();
+  }
+
+  Future<void> cancelProtonInstall() async {
+    if (!protonTask.active) return;
+    _protonService.cancelInstall();
+    protonTask = const ProtonTask();
+    notifyListeners();
+  }
+
   Future<void> openOfficialWebsite() => _gameService.openOfficialWebsite();
 
   Future<void> openExternalUrl(String url) => _gameService.openExternalUrl(url);
@@ -566,6 +735,38 @@ class LauncherController extends ChangeNotifier {
   void clearStatusMessage() {
     statusMessage = '';
     notifyListeners();
+  }
+
+  Future<ProtonLaunchConfig?> _protonLaunchConfig() async {
+    final install = _protonInstallForId(selectedProtonId);
+    if (install == null) return null;
+    if (protonPrefixPath.isEmpty) {
+      protonPrefixPath = await _protonService.defaultPrefixPath();
+      await _settings.setProtonPrefixPath(protonPrefixPath);
+    }
+    final umu = await _protonService.detectUmu();
+    umuAvailable = umu.available;
+    umuPath = umu.path;
+    return ProtonLaunchConfig(
+      protonPath: install.path,
+      prefixPath: protonPrefixPath,
+      useUmu: umu.available,
+      umuPath: umu.path,
+    );
+  }
+
+  ProtonInstall? _protonInstallForId(String id) {
+    if (id.isEmpty) return null;
+    for (final install in protonInstalls) {
+      if (install.id == id) return install;
+    }
+    if (protonLocalPath.isNotEmpty) {
+      final local = ProtonInstall.local(protonLocalPath);
+      if (local.id == id && _protonService.isValidProtonPath(protonLocalPath)) {
+        return local;
+      }
+    }
+    return null;
   }
 
   bool _sameTaskAsLatest(DownloadTask savedTask) {
@@ -637,6 +838,41 @@ class LauncherController extends ChangeNotifier {
         _queueDialog(
           title: '提示',
           content: '暂未配置启动器更新源。',
+          confirmText: '确认',
+          notify: notify,
+        );
+      case LauncherErrorKind.protonUnavailable:
+        _queueDialog(
+          title: '提示',
+          content: '请先在设置中安装或选择可用的 Proton。',
+          confirmText: '确认',
+          notify: notify,
+        );
+      case LauncherErrorKind.protonDownloadFailed:
+        _queueDialog(
+          title: '提示',
+          content: 'Proton 下载失败，请检查网络后重试。',
+          confirmText: '确认',
+          notify: notify,
+        );
+      case LauncherErrorKind.protonChecksumFailed:
+        _queueDialog(
+          title: '提示',
+          content: 'Proton 校验失败，请重新下载。',
+          confirmText: '确认',
+          notify: notify,
+        );
+      case LauncherErrorKind.protonExtractFailed:
+        _queueDialog(
+          title: '提示',
+          content: 'Proton 安装失败，请确认系统已安装 tar 并重试。',
+          confirmText: '确认',
+          notify: notify,
+        );
+      case LauncherErrorKind.umuUnavailable:
+        _queueDialog(
+          title: '提示',
+          content: '未检测到 umu-run，将使用直接 Proton 启动。',
           confirmText: '确认',
           notify: notify,
         );

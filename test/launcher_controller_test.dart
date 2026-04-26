@@ -7,10 +7,12 @@ import 'package:balauncher/src/services/download_service.dart';
 import 'package:balauncher/src/services/game_service.dart';
 import 'package:balauncher/src/services/launcher_api.dart';
 import 'package:balauncher/src/services/manifest_service.dart';
+import 'package:balauncher/src/services/proton_service.dart';
 import 'package:balauncher/src/services/proxy_service.dart';
 import 'package:balauncher/src/services/settings_store.dart';
 import 'package:balauncher/src/services/update_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -180,6 +182,67 @@ void main() {
       LauncherErrorKind.launcherUpdateUnavailable,
     );
   });
+
+  test('linux startGame requires a selected proton', () async {
+    final fixture = await _ControllerFixture.create(
+      protonService: _FakeProtonService(supported: true),
+    );
+    fixture.controller
+      ..gamePath = fixture.temp.path
+      ..gameVersion = '1.0.0'
+      ..view = LauncherView.control;
+
+    await fixture.controller.startGame();
+
+    expect(fixture.gameService.startCalls, 0);
+    expect(fixture.controller.lastError, LauncherErrorKind.protonUnavailable);
+  });
+
+  test('linux startGame passes selected proton launch config', () async {
+    final protonService = _FakeProtonService(supported: true, umu: true);
+    final fixture = await _ControllerFixture.create(
+      protonService: protonService,
+    );
+    fixture.controller
+      ..gamePath = fixture.temp.path
+      ..gameVersion = '1.0.0'
+      ..view = LauncherView.control
+      ..protonPrefixPath = p.join(fixture.temp.path, 'prefix')
+      ..protonInstalls = [
+        ProtonInstall(
+          id: 'protonGe:GE-Proton-Test',
+          provider: ProtonProvider.protonGe,
+          version: 'GE-Proton-Test',
+          displayName: 'GE-Proton-Test',
+          path: p.join(fixture.temp.path, 'GE-Proton-Test'),
+        ),
+      ]
+      ..selectedProtonId = 'protonGe:GE-Proton-Test';
+
+    await fixture.controller.startGame();
+
+    expect(fixture.gameService.startCalls, 1);
+    expect(fixture.gameService.lastProton?.useUmu, isTrue);
+    expect(
+      fixture.gameService.lastProton?.prefixPath,
+      p.join(fixture.temp.path, 'prefix'),
+    );
+  });
+
+  test('cancelProtonInstall stops proton service', () async {
+    final protonService = _FakeProtonService(supported: true);
+    final fixture = await _ControllerFixture.create(
+      protonService: protonService,
+    );
+    fixture.controller.protonTask = const ProtonTask(
+      state: ProtonTaskState.downloading,
+    );
+
+    await fixture.controller.cancelProtonInstall();
+
+    expect(protonService.cancelCalls, 1);
+    expect(fixture.controller.protonTask.active, isFalse);
+  });
 }
 
 GameInfo _gameInfo({String latest = '1.0.0', String lowest = '1.0.0'}) {
@@ -220,6 +283,7 @@ class _ControllerFixture {
     Object? downloadFailure,
     bool updateCheckResult = true,
     Duration gameInfoDelay = Duration.zero,
+    ProtonService? protonService,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final temp = Directory.systemTemp.createTempSync('balauncher_controller_');
@@ -246,6 +310,7 @@ class _ControllerFixture {
       api: api,
       gameService: gameService,
       downloadService: downloadService,
+      protonService: protonService ?? ProtonService(rootDirectory: temp),
       updateService: updateService,
     );
 
@@ -289,6 +354,7 @@ class _FakeGameService extends GameService {
   final GameStartResult startResult;
   final UninstallResult uninstallResult;
   var startCalls = 0;
+  ProtonLaunchConfig? lastProton;
 
   @override
   String? resolveGameDirectory(String value) => value.isEmpty ? null : value;
@@ -297,8 +363,13 @@ class _FakeGameService extends GameService {
   GameConfig checkGame(String gamePath) => config;
 
   @override
-  Future<GameStartResult> startGame(GameConfig config, String gamePath) async {
+  Future<GameStartResult> startGame(
+    GameConfig config,
+    String gamePath, {
+    ProtonLaunchConfig? proton,
+  }) async {
     startCalls++;
+    lastProton = proton;
     return startResult;
   }
 
@@ -355,6 +426,35 @@ class _FakeDownloadService extends DownloadService {
   @override
   void stop() {
     stopCalls++;
+  }
+}
+
+class _FakeProtonService extends ProtonService {
+  _FakeProtonService({required this.supported, this.umu = false});
+
+  @override
+  final bool supported;
+
+  final bool umu;
+  var cancelCalls = 0;
+
+  @override
+  Future<UmuStatus> detectUmu() async {
+    return UmuStatus(
+      available: umu,
+      path: umu ? '/usr/bin/umu-run' : 'umu-run',
+    );
+  }
+
+  @override
+  bool isValidProtonPath(String value) => value.isNotEmpty;
+
+  @override
+  Future<String> defaultPrefixPath() async => '/tmp/balauncher-prefix';
+
+  @override
+  void cancelInstall() {
+    cancelCalls++;
   }
 }
 

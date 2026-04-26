@@ -132,4 +132,54 @@ void main() {
     expect(media.links, isEmpty);
     expect(media.support.launchUrl, 'https://example.test/support');
   });
+
+  test('proton release parser reads DWProton and GE-Proton assets', () {
+    final dw = parseProtonReleases(ProtonProvider.dwproton, [
+      {
+        'tag_name': 'dwproton-10.0-25',
+        'html_url':
+            'https://dawn.wine/dawn-winery/dwproton/releases/tag/dwproton-10.0-25',
+        'assets': [
+          {
+            'name': 'dwproton-10.0-25-x86_64.sha512sum',
+            'browser_download_url': 'https://example.test/dw.sha512sum',
+          },
+          {
+            'name': 'dwproton-10.0-25-x86_64.tar.xz',
+            'browser_download_url': 'https://example.test/dw.tar.xz',
+            'size': 281742564,
+          },
+          {
+            'name': 'dwproton-10.0-25-x86_64.tar.xz.torrent',
+            'browser_download_url': 'https://example.test/dw.torrent',
+            'size': 1,
+          },
+        ],
+      },
+    ]);
+    final ge = parseProtonReleases(ProtonProvider.protonGe, [
+      {
+        'tag_name': 'GE-Proton10-34',
+        'html_url':
+            'https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton10-34',
+        'assets': [
+          {
+            'name': 'GE-Proton10-34.sha512sum',
+            'browser_download_url': 'https://example.test/ge.sha512sum',
+          },
+          {
+            'name': 'GE-Proton10-34.tar.gz',
+            'browser_download_url': 'https://example.test/ge.tar.gz',
+            'size': 516611656,
+          },
+        ],
+      },
+    ]);
+
+    expect(dw.single.displayName, 'dwproton-10.0-25');
+    expect(dw.single.archiveName, 'dwproton-10.0-25-x86_64.tar.xz');
+    expect(dw.single.sizeBytes, 281742564);
+    expect(ge.single.provider, ProtonProvider.protonGe);
+    expect(ge.single.archiveName, 'GE-Proton10-34.tar.gz');
+  });
 }

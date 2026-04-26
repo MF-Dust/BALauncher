@@ -8,6 +8,7 @@ import 'src/services/game_service.dart';
 import 'src/services/launcher_api.dart';
 import 'src/services/log_service.dart';
 import 'src/services/manifest_service.dart';
+import 'src/services/proton_service.dart';
 import 'src/services/proxy_service.dart';
 import 'src/services/settings_store.dart';
 import 'src/services/update_service.dart';
@@ -32,6 +33,7 @@ Future<void> main() async {
   final api = LauncherApi(proxyService);
   final manifestService = ManifestService();
   final gameService = GameService(api: api, manifestService: manifestService);
+  final protonService = ProtonService();
   final downloadService = DownloadService(
     api: api,
     manifestService: manifestService,
@@ -46,6 +48,7 @@ Future<void> main() async {
     api: api,
     gameService: gameService,
     downloadService: downloadService,
+    protonService: protonService,
     updateService: updateService,
     logger: logger,
   );

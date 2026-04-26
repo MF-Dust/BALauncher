@@ -7,6 +7,7 @@ import 'package:balauncher/src/services/download_service.dart';
 import 'package:balauncher/src/services/game_service.dart';
 import 'package:balauncher/src/services/launcher_api.dart';
 import 'package:balauncher/src/services/manifest_service.dart';
+import 'package:balauncher/src/services/proton_service.dart';
 import 'package:balauncher/src/services/proxy_service.dart';
 import 'package:balauncher/src/services/settings_store.dart';
 import 'package:balauncher/src/services/update_service.dart';
@@ -43,6 +44,8 @@ void main() {
     expect(find.text('代理'), findsOneWidget);
     expect(find.text('游戏启动路径'), findsOneWidget);
     expect(find.text('修复'), findsOneWidget);
+    expect(find.text('Proton（Linux）'), findsOneWidget);
+    expect(find.textContaining('Proton 仅在 Linux 上可用'), findsOneWidget);
     expect(find.text('关于'), findsOneWidget);
     expect(find.text('更新游戏'), findsOneWidget);
     expect(find.text('完整修复'), findsOneWidget);
@@ -76,6 +79,31 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('固定公告'), findsOneWidget);
+  });
+
+  testWidgets('settings dialog shows linux proton controls', (tester) async {
+    _setLauncherSurface(tester);
+    final controller =
+        await _testController(
+            protonService: _FakeProtonService(supported: true),
+          )
+          ..initializing = false
+          ..protonPrefixPath =
+              '/home/test/.local/share/balauncher/prefixes/BlueArchive_JP'
+          ..umuAvailable = false
+          ..view = LauncherView.menu;
+
+    await tester.pumpWidget(
+      LauncherApp(controller: controller, onExit: () async {}),
+    );
+    await tester.tap(find.byIcon(Icons.settings));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Proton（Linux）'), findsOneWidget);
+    expect(find.text('DWProton'), findsOneWidget);
+    expect(find.text('GE-Proton'), findsOneWidget);
+    expect(find.text('本地'), findsOneWidget);
+    expect(find.textContaining('未检测到 umu-run'), findsOneWidget);
   });
 
   testWidgets('banner navigation appears on hover', (tester) async {
@@ -152,7 +180,9 @@ void _setLauncherSurface(WidgetTester tester) {
   });
 }
 
-Future<LauncherController> _testController() async {
+Future<LauncherController> _testController({
+  ProtonService? protonService,
+}) async {
   SharedPreferences.setMockInitialValues({});
   final api = _FakeLauncherApi();
   return LauncherController(
@@ -161,6 +191,7 @@ Future<LauncherController> _testController() async {
     api: api,
     gameService: _FakeGameService(),
     downloadService: _FakeDownloadService(),
+    protonService: protonService ?? _FakeProtonService(),
     updateService: _FakeUpdateService(),
   );
 }
@@ -203,6 +234,16 @@ class _FakeGameService extends GameService {
 class _FakeDownloadService extends DownloadService {
   _FakeDownloadService()
     : super(api: _FakeLauncherApi(), manifestService: ManifestService());
+}
+
+class _FakeProtonService extends ProtonService {
+  _FakeProtonService({this.supported = false});
+
+  @override
+  final bool supported;
+
+  @override
+  Future<UmuStatus> detectUmu() async => const UmuStatus(available: false);
 }
 
 class _FakeUpdateService extends UpdateService {

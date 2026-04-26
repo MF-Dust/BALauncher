@@ -198,7 +198,9 @@ class DownloadService {
           'Manifest URL is empty',
         );
       }
-      latestManifest = GameManifest.fromJson(await _api.requestManifest(manifestUrl));
+      latestManifest = GameManifest.fromJson(
+        await _api.requestManifest(manifestUrl),
+      );
     } on DownloadFailure {
       rethrow;
     } catch (error) {
@@ -313,22 +315,24 @@ class DownloadService {
         final file = files[index++];
         active++;
         _downloadWithRetry(
-          dirPath: dirPath,
-          source: source,
-          cdn: cdn,
-          file: file,
-          tracker: tracker,
-          onProgress: onProgress,
-        ).then((_) {
-          active--;
-          startNext();
-          completeIfDone();
-        }).catchError((Object error) {
-          active--;
-          firstError ??= error;
-          stop();
-          completeIfDone();
-        });
+              dirPath: dirPath,
+              source: source,
+              cdn: cdn,
+              file: file,
+              tracker: tracker,
+              onProgress: onProgress,
+            )
+            .then((_) {
+              active--;
+              startNext();
+              completeIfDone();
+            })
+            .catchError((Object error) {
+              active--;
+              firstError ??= error;
+              stop();
+              completeIfDone();
+            });
       }
       completeIfDone();
     }
@@ -530,7 +534,8 @@ class DownloadService {
 
   DownloadFailure _fileFailure(FileSystemException error, String message) {
     final text = '${error.message} ${error.osError?.message ?? ''}';
-    final noSpace = error.osError?.errorCode == 112 ||
+    final noSpace =
+        error.osError?.errorCode == 112 ||
         text.toLowerCase().contains('space') ||
         text.contains('磁盘空间不足');
     return DownloadFailure(
@@ -541,6 +546,7 @@ class DownloadService {
   }
 
   Future<void> _killRootExecutables(String dirPath) async {
+    if (!Platform.isWindows) return;
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return;
     await for (final entity in dir.list(followLinks: false)) {
@@ -608,7 +614,9 @@ class _DownloadTracker {
         ? 0.0
         : watch.elapsedMilliseconds / 1000;
     final speedBytes = elapsedSeconds <= 0 ? 0.0 : downloaded / elapsedSeconds;
-    final remaining = speedBytes <= 0 ? 0.0 : (totalSize - downloaded) / speedBytes;
+    final remaining = speedBytes <= 0
+        ? 0.0
+        : (totalSize - downloaded) / speedBytes;
     return DownloadProgress(
       progress: totalSize <= 0
           ? 100

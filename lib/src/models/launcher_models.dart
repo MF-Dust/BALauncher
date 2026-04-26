@@ -4,6 +4,10 @@ enum LauncherView { menu, download, progress, control }
 
 enum DownloadState { idle, loading, downloading, paused }
 
+enum ProtonProvider { dwproton, protonGe, local }
+
+enum ProtonTaskState { idle, refreshing, downloading, installing, done, failed }
+
 enum LauncherDialogStyle { message, mini, notice }
 
 enum LauncherDialogAction {
@@ -28,6 +32,11 @@ enum LauncherErrorKind {
   uninstallFailed,
   uninstallRunning,
   launcherUpdateUnavailable,
+  protonUnavailable,
+  protonDownloadFailed,
+  protonChecksumFailed,
+  protonExtractFailed,
+  umuUnavailable,
 }
 
 enum LauncherUpdateState {
@@ -203,6 +212,209 @@ class LauncherUpdateInfo {
       totalSize: totalSize ?? this.totalSize,
     );
   }
+}
+
+class ProtonRelease {
+  const ProtonRelease({
+    required this.provider,
+    required this.version,
+    required this.displayName,
+    required this.archiveName,
+    required this.archiveUrl,
+    required this.checksumUrl,
+    required this.htmlUrl,
+    required this.sizeBytes,
+  });
+
+  final ProtonProvider provider;
+  final String version;
+  final String displayName;
+  final String archiveName;
+  final String archiveUrl;
+  final String checksumUrl;
+  final String htmlUrl;
+  final int sizeBytes;
+
+  String get id => '${provider.name}:$version';
+}
+
+class ProtonInstall {
+  const ProtonInstall({
+    required this.id,
+    required this.provider,
+    required this.version,
+    required this.displayName,
+    required this.path,
+    this.local = false,
+  });
+
+  final String id;
+  final ProtonProvider provider;
+  final String version;
+  final String displayName;
+  final String path;
+  final bool local;
+
+  factory ProtonInstall.fromJson(Map<String, dynamic> json, String path) {
+    final provider = ProtonProvider.values.firstWhere(
+      (item) => item.name == json['provider'],
+      orElse: () => ProtonProvider.local,
+    );
+    final version = json['version']?.toString() ?? '';
+    final displayName = json['displayName']?.toString() ?? version;
+    return ProtonInstall(
+      id: json['id']?.toString() ?? '${provider.name}:$version',
+      provider: provider,
+      version: version,
+      displayName: displayName,
+      path: path,
+      local: json['local'] == true,
+    );
+  }
+
+  factory ProtonInstall.local(String path) {
+    return ProtonInstall(
+      id: 'local:$path',
+      provider: ProtonProvider.local,
+      version: 'local',
+      displayName: '本地 Proton',
+      path: path,
+      local: true,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'provider': provider.name,
+      'version': version,
+      'displayName': displayName,
+      'local': local,
+    };
+  }
+
+  String get protonExecutable => '$path/proton';
+}
+
+class ProtonTask {
+  const ProtonTask({
+    this.state = ProtonTaskState.idle,
+    this.releaseId = '',
+    this.displayName = '',
+    this.progress = 0,
+    this.downloadedSize = '',
+    this.totalSize = '',
+    this.speed = '',
+    this.message = '',
+  });
+
+  final ProtonTaskState state;
+  final String releaseId;
+  final String displayName;
+  final int progress;
+  final String downloadedSize;
+  final String totalSize;
+  final String speed;
+  final String message;
+
+  bool get active =>
+      state == ProtonTaskState.downloading ||
+      state == ProtonTaskState.installing;
+
+  ProtonTask copyWith({
+    ProtonTaskState? state,
+    String? releaseId,
+    String? displayName,
+    int? progress,
+    String? downloadedSize,
+    String? totalSize,
+    String? speed,
+    String? message,
+  }) {
+    return ProtonTask(
+      state: state ?? this.state,
+      releaseId: releaseId ?? this.releaseId,
+      displayName: displayName ?? this.displayName,
+      progress: progress ?? this.progress,
+      downloadedSize: downloadedSize ?? this.downloadedSize,
+      totalSize: totalSize ?? this.totalSize,
+      speed: speed ?? this.speed,
+      message: message ?? this.message,
+    );
+  }
+}
+
+class ProtonLaunchConfig {
+  const ProtonLaunchConfig({
+    required this.protonPath,
+    required this.prefixPath,
+    required this.useUmu,
+    this.umuPath = 'umu-run',
+    this.gameId = 'umu-bluearchive-jp',
+    this.store = 'none',
+  });
+
+  final String protonPath;
+  final String prefixPath;
+  final bool useUmu;
+  final String umuPath;
+  final String gameId;
+  final String store;
+
+  String get protonExecutable => '$protonPath/proton';
+}
+
+List<ProtonRelease> parseProtonReleases(ProtonProvider provider, dynamic data) {
+  if (data is! List) return const [];
+  return data
+      .whereType<Map>()
+      .map((item) => _parseProtonRelease(provider, item))
+      .whereType<ProtonRelease>()
+      .toList();
+}
+
+ProtonRelease? _parseProtonRelease(
+  ProtonProvider provider,
+  Map<dynamic, dynamic> json,
+) {
+  final assets = json['assets'];
+  if (assets is! List) return null;
+  final archive = assets
+      .whereType<Map>()
+      .where((asset) {
+        final name = asset['name']?.toString().toLowerCase() ?? '';
+        if (name.endsWith('.torrent')) return false;
+        final supportedArchive =
+            name.endsWith('.tar.xz') || name.endsWith('.tar.gz');
+        if (!supportedArchive) return false;
+        return provider != ProtonProvider.dwproton || name.contains('x86_64');
+      })
+      .fold<Map<dynamic, dynamic>?>(null, (best, asset) {
+        if (best == null) return asset;
+        final size = (asset['size'] as num?)?.toInt() ?? 0;
+        final bestSize = (best['size'] as num?)?.toInt() ?? 0;
+        return size > bestSize ? asset : best;
+      });
+  final checksum = assets.whereType<Map>().firstWhere(
+    (asset) =>
+        (asset['name']?.toString().toLowerCase() ?? '').contains('sha512'),
+    orElse: () => const {},
+  );
+  if (archive == null || checksum.isEmpty) return null;
+  final tag = json['tag_name']?.toString() ?? json['name']?.toString() ?? '';
+  final archiveUrl = archive['browser_download_url']?.toString() ?? '';
+  final checksumUrl = checksum['browser_download_url']?.toString() ?? '';
+  if (tag.isEmpty || archiveUrl.isEmpty || checksumUrl.isEmpty) return null;
+  return ProtonRelease(
+    provider: provider,
+    version: tag,
+    displayName: tag,
+    archiveName: archive['name']?.toString() ?? '$tag.tar.gz',
+    archiveUrl: archiveUrl,
+    checksumUrl: checksumUrl,
+    htmlUrl: json['html_url']?.toString() ?? archiveUrl,
+    sizeBytes: (archive['size'] as num?)?.toInt() ?? 0,
+  );
 }
 
 LauncherContent parseLauncherContent(Map<String, dynamic>? data) {

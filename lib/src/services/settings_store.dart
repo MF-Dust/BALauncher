@@ -11,6 +11,9 @@ class SettingsStore {
   static const _downloadTaskKey = 'download-task';
   static const _closeChoiceKey = 'close-choice';
   static const _proxyConfigKey = 'proxy-config';
+  static const _protonSelectedKey = 'proton-selected';
+  static const _protonLocalPathKey = 'proton-local-path';
+  static const _protonPrefixPathKey = 'proton-prefix-path';
   static const _imageCachePrefix = 'image-cache:';
 
   final SharedPreferences _prefs;
@@ -36,6 +39,19 @@ class SettingsStore {
 
   Future<void> setProxyMode(ProxyMode mode) =>
       _prefs.setString(_proxyConfigKey, mode.name);
+
+  String get protonSelectedId => _prefs.getString(_protonSelectedKey) ?? '';
+  Future<void> setProtonSelectedId(String value) =>
+      _prefs.setString(_protonSelectedKey, value);
+  Future<void> clearProtonSelectedId() => _prefs.remove(_protonSelectedKey);
+
+  String get protonLocalPath => _prefs.getString(_protonLocalPathKey) ?? '';
+  Future<void> setProtonLocalPath(String value) =>
+      _prefs.setString(_protonLocalPathKey, value);
+
+  String get protonPrefixPath => _prefs.getString(_protonPrefixPathKey) ?? '';
+  Future<void> setProtonPrefixPath(String value) =>
+      _prefs.setString(_protonPrefixPathKey, value);
 
   DownloadTask? get downloadTask {
     final raw = _prefs.getString(_downloadTaskKey);

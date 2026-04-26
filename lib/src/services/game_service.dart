@@ -10,8 +10,10 @@ import '../constants.dart';
 import '../models/launcher_models.dart';
 import '../utils/formatters.dart';
 import '../utils/path_utils.dart';
+import 'host_platform.dart';
 import 'launcher_api.dart';
 import 'manifest_service.dart';
+import 'process_service.dart';
 
 enum GameStartResult { started, damaged, missing, failed }
 
@@ -19,14 +21,26 @@ class GameService {
   GameService({
     required LauncherApi api,
     required ManifestService manifestService,
+    HostPlatform platform = const HostPlatform(),
+    ProcessService process = const ProcessService(),
   }) : _api = api,
-       _manifestService = manifestService;
+       _manifestService = manifestService,
+       _platform = platform,
+       _process = process;
 
   final LauncherApi _api;
   final ManifestService _manifestService;
+  final HostPlatform _platform;
+  final ProcessService _process;
 
   String defaultDownloadPath() {
-    final exeDir = p.dirname(Platform.resolvedExecutable);
+    if (_platform.isLinux) {
+      final home = _platform.homeDirectory;
+      if (home.isNotEmpty) {
+        return p.posix.join(home, 'Games', yostarRootName, gameDirectoryName);
+      }
+    }
+    final exeDir = p.dirname(_platform.resolvedExecutable);
     return ensureGameInstallPath(p.normalize(p.join(exeDir, '..')));
   }
 
@@ -68,19 +82,35 @@ class GameService {
   Future<String> diskFreeSpace(String path) async {
     final existing = nearestExistingDirectory(path);
     if (existing == null) return '--';
-    if (!Platform.isWindows) return '--';
+    if (_platform.isLinux) return _linuxDiskFreeSpace(existing);
+    if (!_platform.isWindows) return '--';
     final root = p
         .rootPrefix(existing)
         .replaceAll('\\', '')
         .replaceAll(':', '');
     try {
-      final result = await Process.run('powershell', [
+      final result = await _process.run('powershell', [
         '-NoProfile',
         '-Command',
         "(Get-PSDrive -Name '$root').Free",
       ]);
       final value = int.tryParse(result.stdout.toString().trim());
       return value == null ? '--' : bytesToSize(value);
+    } catch (_) {
+      return '--';
+    }
+  }
+
+  Future<String> _linuxDiskFreeSpace(String path) async {
+    try {
+      final result = await _process.run('df', ['-Pk', path]);
+      if (result.exitCode != 0) return '--';
+      final lines = result.stdout.toString().trim().split(RegExp(r'\r?\n'));
+      if (lines.length < 2) return '--';
+      final columns = lines.last.trim().split(RegExp(r'\s+'));
+      if (columns.length < 4) return '--';
+      final availableKb = int.tryParse(columns[3]);
+      return availableKb == null ? '--' : bytesToSize(availableKb * 1024);
     } catch (_) {
       return '--';
     }
@@ -163,7 +193,11 @@ class GameService {
     }
   }
 
-  Future<GameStartResult> startGame(GameConfig config, String gamePath) async {
+  Future<GameStartResult> startGame(
+    GameConfig config,
+    String gamePath, {
+    ProtonLaunchConfig? proton,
+  }) async {
     if (!config.isValid || gamePath.isEmpty) return GameStartResult.missing;
     try {
       final damaged = await localGameStartCheck(gamePath);
@@ -175,6 +209,17 @@ class GameService {
     final exe = File(p.join(gamePath, '${config.name}.exe'));
     if (!exe.existsSync()) return GameStartResult.missing;
     try {
+      if (_platform.isLinux) {
+        if (proton == null) return GameStartResult.failed;
+        await _startWithProton(
+          exe,
+          _resolveStartParams(gamePath, config.params),
+          gamePath,
+          proton,
+        );
+        await loadClickCodeFile(gamePath);
+        return GameStartResult.started;
+      }
       await _startExecutable(
         exe,
         _resolveStartParams(gamePath, config.params),
@@ -187,6 +232,46 @@ class GameService {
     }
   }
 
+  Future<void> _startWithProton(
+    File exe,
+    List<String> params,
+    String workingDirectory,
+    ProtonLaunchConfig proton,
+  ) async {
+    await Directory(proton.prefixPath).create(recursive: true);
+    final environment = <String, String>{
+      if (proton.useUmu) ...{
+        'WINEPREFIX': proton.prefixPath,
+        'GAMEID': proton.gameId,
+        'STORE': proton.store,
+        'PROTONPATH': proton.protonPath,
+      } else ...{
+        'WINEPREFIX': proton.prefixPath,
+        'STEAM_COMPAT_DATA_PATH': proton.prefixPath,
+        'STEAM_COMPAT_CLIENT_INSTALL_PATH': proton.prefixPath,
+      },
+    };
+    if (proton.useUmu) {
+      await _process.startDetached(
+        proton.umuPath,
+        [exe.path, ...params],
+        workingDirectory: workingDirectory,
+        environment: environment,
+      );
+      return;
+    }
+    final protonExecutable = File(p.join(proton.protonPath, 'proton'));
+    if (!protonExecutable.existsSync()) {
+      throw ProcessException(proton.protonExecutable, const [], 'not found');
+    }
+    await _process.startDetached(
+      protonExecutable.path,
+      ['waitforexitandrun', exe.path, ...params],
+      workingDirectory: workingDirectory,
+      environment: environment,
+    );
+  }
+
   Future<void> _startExecutable(
     File exe,
     List<String> params,
@@ -197,11 +282,10 @@ class GameService {
       return;
     }
     try {
-      await Process.start(
+      await _process.startDetached(
         exe.path,
         params,
         workingDirectory: workingDirectory,
-        mode: ProcessStartMode.detached,
       );
     } on ProcessException catch (error) {
       if (_isElevationFailure(error)) {
@@ -221,12 +305,12 @@ class GameService {
   }
 
   bool _requiresElevatedLaunch(File exe) {
-    if (!Platform.isWindows) return false;
+    if (!_platform.isWindows) return false;
     return p.basename(exe.path).toLowerCase().startsWith('xldr_');
   }
 
   bool _isElevationFailure(ProcessException error) {
-    if (!Platform.isWindows) return false;
+    if (!_platform.isWindows) return false;
     final message = error.toString().toLowerCase();
     return message.contains('requires elevation') ||
         message.contains('error code 740') ||
@@ -247,7 +331,7 @@ class GameService {
         '$argumentList'
         ' -WorkingDirectory ${_psQuote(workingDirectory)}'
         ' -Verb RunAs';
-    final result = await Process.run('powershell', [
+    final result = await _process.run('powershell', [
       '-NoProfile',
       '-ExecutionPolicy',
       'Bypass',
@@ -324,7 +408,7 @@ class GameService {
       final tempFolderPath = await file.readAsString();
       final tempDir = Directory(tempFolderPath);
       if (tempDir.existsSync()) {
-        final currentInstallFolder = p.dirname(Platform.resolvedExecutable);
+        final currentInstallFolder = p.dirname(_platform.resolvedExecutable);
         final target = Directory(p.join(currentInstallFolder, yostarRootName));
         if (!target.existsSync()) {
           await tempDir.rename(target.path);
@@ -371,11 +455,11 @@ class GameService {
     if (!dir.existsSync()) return false;
     final normalized = p.normalize(dir.absolute.path).toLowerCase();
     final protected = <String>{
-      Platform.environment['SystemRoot']?.toLowerCase() ?? '',
-      Platform.environment['SystemDrive']?.toLowerCase() ?? '',
-      Platform.environment['USERPROFILE']?.toLowerCase() ?? '',
-      Platform.environment['LOCALAPPDATA']?.toLowerCase() ?? '',
-      p.dirname(Platform.resolvedExecutable).toLowerCase(),
+      _platform.environment['SystemRoot']?.toLowerCase() ?? '',
+      _platform.environment['SystemDrive']?.toLowerCase() ?? '',
+      _platform.environment['USERPROFILE']?.toLowerCase() ?? '',
+      _platform.environment['LOCALAPPDATA']?.toLowerCase() ?? '',
+      p.dirname(_platform.resolvedExecutable).toLowerCase(),
     }..remove('');
     if (RegExp(r'^[a-z]:\\?$').hasMatch(normalized)) {
       return false;
@@ -384,9 +468,9 @@ class GameService {
   }
 
   Future<bool> isExeRunning(String exeName) async {
-    if (!Platform.isWindows) return false;
+    if (!_platform.isWindows) return false;
     try {
-      final result = await Process.run('tasklist', [
+      final result = await _process.run('tasklist', [
         '/FO',
         'CSV',
         '/NH',

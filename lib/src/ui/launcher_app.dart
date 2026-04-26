@@ -96,7 +96,9 @@ class _LauncherShellState extends State<_LauncherShell> with WindowListener {
         LauncherDialogRequest(
           id: -1,
           title: '关闭启动器？',
-          content: '当前任务将会暂停。',
+          content: controller.protonTask.active
+              ? '当前 Proton 安装将会取消。'
+              : '当前任务将会暂停。',
           confirmText: '关闭',
           cancelText: '取消',
           closeable: false,
@@ -104,6 +106,7 @@ class _LauncherShellState extends State<_LauncherShell> with WindowListener {
       );
       if (action != LauncherDialogAction.none) return;
       if (controller.task.active) await controller.pauseDownload();
+      if (controller.protonTask.active) await controller.cancelProtonInstall();
     }
     await _closeByPreference();
   }
@@ -1300,6 +1303,8 @@ class _SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<_SettingsDialog> {
   late var _closeChoice = widget.controller.closeChoice;
   late var _proxy = widget.controller.proxyMode;
+  late var _protonProvider = widget.controller.protonProvider;
+  String? _selectedProtonReleaseId;
 
   LauncherController get controller => widget.controller;
 
@@ -1488,6 +1493,11 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           ),
                           bottom: '修复可能需要较长时间，期间请尽量避免运行其他占用磁盘的任务。',
                         ),
+                        _SettingsItem(
+                          icon: Icons.sports_esports,
+                          title: 'Proton（Linux）',
+                          contentWidget: _buildProtonSettings(context),
+                        ),
                         if (controller.aboutEnabled)
                           _SettingsItem(
                             icon: Icons.article,
@@ -1558,6 +1568,222 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         },
       ),
     );
+  }
+
+  Widget _buildProtonSettings(BuildContext context) {
+    if (!controller.protonSupported) {
+      return const Text(
+        'Proton 仅在 Linux 上可用。Windows 将继续使用原生方式启动游戏。',
+        style: TextStyle(color: Color(0xff868686), fontSize: 14, height: 1.55),
+      );
+    }
+    final installed = [
+      ...controller.protonInstalls,
+      if (controller.protonLocalPath.isNotEmpty)
+        ProtonInstall.local(controller.protonLocalPath),
+    ];
+    final selectedInstall =
+        installed.any((install) => install.id == controller.selectedProtonId)
+        ? controller.selectedProtonId
+        : null;
+    final releases = _providerReleases();
+    final release = _selectedRelease(releases);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          controller.umuAvailable
+              ? 'UMU：已检测到 ${controller.umuPath}'
+              : 'UMU：未检测到 umu-run，将使用直接 Proton 启动。',
+          style: const TextStyle(color: Color(0xff868686), fontSize: 14),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            const SizedBox(
+              width: 82,
+              child: Text('当前版本', style: TextStyle(fontSize: 14)),
+            ),
+            Expanded(
+              child: DropdownButton<String>(
+                isExpanded: true,
+                value: selectedInstall,
+                hint: const Text('请选择 Proton'),
+                items: [
+                  for (final install in installed)
+                    DropdownMenuItem(
+                      value: install.id,
+                      child: Text(install.displayName),
+                    ),
+                ],
+                onChanged: installed.isEmpty
+                    ? null
+                    : (value) {
+                        if (value != null) controller.selectProton(value);
+                      },
+              ),
+            ),
+            const SizedBox(width: 12),
+            _YellowButton(
+              onPressed: selectedInstall == null || controller.protonTask.active
+                  ? null
+                  : () {
+                      final install = installed.firstWhere(
+                        (item) => item.id == selectedInstall,
+                      );
+                      controller.removeProton(install);
+                    },
+              child: const Text('删除'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            const SizedBox(
+              width: 82,
+              child: Text('Prefix', style: TextStyle(fontSize: 14)),
+            ),
+            Expanded(
+              child: Text(
+                controller.protonPrefixPath.isEmpty
+                    ? '--'
+                    : controller.protonPrefixPath,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Color(0xff868686), fontSize: 14),
+              ),
+            ),
+            const SizedBox(width: 12),
+            _YellowButton(
+              onPressed: controller.protonTask.active
+                  ? null
+                  : controller.chooseProtonPrefix,
+              child: const Text('选择'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SegmentedButton<ProtonProvider>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(
+              value: ProtonProvider.dwproton,
+              label: Text('DWProton'),
+            ),
+            ButtonSegment(
+              value: ProtonProvider.protonGe,
+              label: Text('GE-Proton'),
+            ),
+            ButtonSegment(value: ProtonProvider.local, label: Text('本地')),
+          ],
+          selected: {_protonProvider},
+          onSelectionChanged: (value) {
+            setState(() {
+              _protonProvider = value.single;
+              _selectedProtonReleaseId = null;
+            });
+          },
+        ),
+        const SizedBox(height: 10),
+        if (_protonProvider == ProtonProvider.local)
+          _buildLocalProtonPicker()
+        else
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: release?.id,
+                  hint: const Text('请先刷新版本列表'),
+                  items: [
+                    for (final item in releases)
+                      DropdownMenuItem(
+                        value: item.id,
+                        child: Text(item.displayName),
+                      ),
+                  ],
+                  onChanged: releases.isEmpty
+                      ? null
+                      : (value) =>
+                            setState(() => _selectedProtonReleaseId = value),
+                ),
+              ),
+              const SizedBox(width: 12),
+              _YellowButton(
+                onPressed: controller.protonTask.active
+                    ? null
+                    : () async {
+                        await controller.refreshProtonReleases(_protonProvider);
+                        if (!mounted) return;
+                        setState(() {
+                          _selectedProtonReleaseId = _providerReleases().isEmpty
+                              ? null
+                              : _providerReleases().first.id;
+                        });
+                      },
+                child: const Text('刷新'),
+              ),
+              const SizedBox(width: 12),
+              _YellowButton(
+                onPressed: release == null || controller.protonTask.active
+                    ? null
+                    : () => controller.installProton(release),
+                child: const Text('安装'),
+              ),
+            ],
+          ),
+        if (controller.protonTask.active) ...[
+          const SizedBox(height: 10),
+          Text(
+            '${controller.protonTask.message} ${controller.protonTask.progress}%'
+            '${controller.protonTask.speed.isEmpty ? '' : '  ${controller.protonTask.speed}'}',
+            style: const TextStyle(color: Color(0xff868686), fontSize: 14),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildLocalProtonPicker() {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            controller.protonLocalPath.isEmpty
+                ? '--'
+                : controller.protonLocalPath,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Color(0xff868686), fontSize: 14),
+          ),
+        ),
+        const SizedBox(width: 12),
+        _YellowButton(
+          onPressed: controller.protonTask.active
+              ? null
+              : controller.chooseLocalProton,
+          child: const Text('选择本地 Proton'),
+        ),
+      ],
+    );
+  }
+
+  List<ProtonRelease> _providerReleases() {
+    return controller.protonReleases
+        .where((release) => release.provider == _protonProvider)
+        .toList();
+  }
+
+  ProtonRelease? _selectedRelease(List<ProtonRelease> releases) {
+    if (releases.isEmpty) return null;
+    final selectedId = _selectedProtonReleaseId;
+    if (selectedId != null) {
+      for (final release in releases) {
+        if (release.id == selectedId) return release;
+      }
+    }
+    return releases.first;
   }
 
   Future<void> _confirmRepair(BuildContext context) async {
