@@ -16,11 +16,15 @@ String ensureGameInstallPath(String value) {
 }
 
 String? nearestExistingDirectory(String value) {
-  var current = Directory(value);
-  while (true) {
-    if (current.existsSync()) return current.path;
-    final parent = current.parent;
-    if (parent.path == current.path) return null;
-    current = parent;
-  }
+  if (value.isEmpty) return null;
+  try {
+    var current = Directory(p.normalize(value));
+    for (int i = 0; i < 100; i++) {
+      if (current.existsSync()) return current.path;
+      final parent = current.parent;
+      if (parent.path == current.path) break;
+      current = parent;
+    }
+  } catch (_) {}
+  return null;
 }

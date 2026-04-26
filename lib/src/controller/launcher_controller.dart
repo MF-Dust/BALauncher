@@ -97,7 +97,9 @@ class LauncherController extends ChangeNotifier {
       final data = await _api.requestBannerAndNews();
       banners = parseBannerItems(data);
       newsCategories = parseNewsCategories(data);
-      selectedNewsCategory = newsCategories.isEmpty ? '' : newsCategories.first.label;
+      selectedNewsCategory = newsCategories.isEmpty
+          ? ''
+          : newsCategories.first.label;
     } catch (_) {
       banners = const [];
       newsCategories = const [];
@@ -143,6 +145,8 @@ class LauncherController extends ChangeNotifier {
     try {
       final gameInfo = await _api.requestGameInfo();
       gameSize = gameInfo.decompressionSize;
+      final resolved = _gameService.resolveGameDirectory(gamePath);
+      if (resolved != null) gamePath = resolved;
       final config = _gameService.checkGame(gamePath);
       if (config.isValid) {
         gameVersion = config.version;
@@ -155,6 +159,8 @@ class LauncherController extends ChangeNotifier {
         view = LauncherView.menu;
       }
     } catch (_) {
+      final resolved = _gameService.resolveGameDirectory(gamePath);
+      if (resolved != null) gamePath = resolved;
       final config = _gameService.checkGame(gamePath);
       gameVersion = config.version;
       view = config.isValid ? LauncherView.control : LauncherView.menu;
@@ -175,6 +181,19 @@ class LauncherController extends ChangeNotifier {
     );
     if (selected == null) return false;
     gamePath = selected;
+    final resolved = _gameService.resolveGameDirectory(gamePath);
+    final config = resolved == null
+        ? GameConfig.empty()
+        : _gameService.checkGame(resolved);
+    if (config.isValid) {
+      gamePath = resolved!;
+      gameVersion = config.version;
+      view = LauncherView.control;
+      await _gameService.loadClickCodeFile(gamePath);
+    } else {
+      gameVersion = '';
+      view = LauncherView.menu;
+    }
     await _settings.setDownloadPath(gamePath);
     await refreshFreeSpace();
     notifyListeners();
@@ -187,13 +206,14 @@ class LauncherController extends ChangeNotifier {
       fillSuffix: false,
     );
     if (selected == null) return false;
-    final config = _gameService.checkGame(selected);
+    final resolved = _gameService.resolveGameDirectory(selected) ?? selected;
+    final config = _gameService.checkGame(resolved);
     if (!config.isValid) {
       statusMessage = 'Unable to find the game files at the selected path.';
       notifyListeners();
       return false;
     }
-    gamePath = selected;
+    gamePath = resolved;
     gameVersion = config.version;
     view = LauncherView.control;
     await _settings.setDownloadPath(gamePath);
@@ -290,6 +310,8 @@ class LauncherController extends ChangeNotifier {
   }
 
   Future<void> startGame() async {
+    final resolved = _gameService.resolveGameDirectory(gamePath);
+    if (resolved != null) gamePath = resolved;
     final config = _gameService.checkGame(gamePath);
     if (!config.isValid) {
       view = LauncherView.menu;

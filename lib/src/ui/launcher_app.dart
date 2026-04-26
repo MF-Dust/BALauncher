@@ -286,9 +286,7 @@ class _MenuView extends StatelessWidget {
       width: double.infinity,
       height: 132,
       padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-      ),
+      decoration: const BoxDecoration(color: Colors.white),
       child: Row(
         children: [
           Expanded(
@@ -410,19 +408,20 @@ class _ControlViewState extends State<_ControlView> {
     final controller = widget.controller;
     return Container(
       width: double.infinity,
-      height: 165,
+      height: 132,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
+          stops: [0, 0.55, 1],
           colors: [
             Colors.transparent,
-            Color(0x74000000), // rgba(0, 0, 0, 0.455)
-            Color(0xA8000000), // rgba(0, 0, 0, 0.66)
+            Color(0x26000000), // rgba(0, 0, 0, 0.15)
+            Color(0x70000000), // rgba(0, 0, 0, 0.44)
           ],
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(24, 29, 24, 32),
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 22),
       child: Stack(
         children: [
           Row(
@@ -443,7 +442,7 @@ class _ControlViewState extends State<_ControlView> {
           ),
           Positioned(
             right: 16,
-            bottom: 0,
+            bottom: 2,
             child: Text(
               'Version ${controller.gameVersion}',
               style: TextStyle(
@@ -471,9 +470,7 @@ class _DownloadView extends StatelessWidget {
       width: double.infinity,
       height: 132,
       padding: const EdgeInsets.fromLTRB(40, 24, 40, 20),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-      ),
+      decoration: const BoxDecoration(color: Colors.white),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -545,9 +542,7 @@ class _ProgressView extends StatelessWidget {
       width: double.infinity,
       height: 132,
       padding: const EdgeInsets.fromLTRB(40, 24, 40, 20),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-      ),
+      decoration: const BoxDecoration(color: Colors.white),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -667,7 +662,9 @@ class _NewsPanel extends StatelessWidget {
                     alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     decoration: BoxDecoration(
-                      color: isSelected ? const Color(0xffffdd1f) : Colors.transparent,
+                      color: isSelected
+                          ? const Color(0xffffdd1f)
+                          : Colors.transparent,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
@@ -697,7 +694,8 @@ class _NewsPanel extends StatelessWidget {
                           children: [
                             Expanded(
                               child: InkWell(
-                                onTap: () => controller.openExternalUrl(item.linkUrl),
+                                onTap: () =>
+                                    controller.openExternalUrl(item.linkUrl),
                                 child: Text(
                                   item.title,
                                   maxLines: 1,
@@ -892,18 +890,16 @@ class _SocialIconButtonState extends State<_SocialIconButton> {
               width: 1,
             ),
           ),
-          child: Icon(
-            _getIcon(widget.channel),
-            color: Colors.white,
-            size: 24,
-          ),
+          child: Icon(_getIcon(widget.channel), color: Colors.white, size: 24),
         ),
       ),
     );
   }
 
   IconData _getIcon(String channel) {
-    if (channel.contains('Twitter') || channel.contains('X')) return Icons.close;
+    if (channel.contains('Twitter') || channel.contains('X')) {
+      return Icons.close;
+    }
     if (channel.contains('YouTube')) return Icons.play_arrow;
     return Icons.headset;
   }
@@ -1023,8 +1019,6 @@ class _SettingsDialog extends StatelessWidget {
   }
 }
 
-
-
 class _ProgressBar extends StatelessWidget {
   const _ProgressBar({required this.progress});
 
@@ -1039,21 +1033,21 @@ class _ProgressBar extends StatelessWidget {
         color: const Color(0xffebedf1),
         borderRadius: BorderRadius.circular(4),
       ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              width: (MediaQuery.of(context).size.width - 124) * (progress / 100),
-              height: 8,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xffffdd1f), Color(0xffffea7a)],
-                ),
-                borderRadius: BorderRadius.circular(4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            width: (MediaQuery.of(context).size.width - 124) * (progress / 100),
+            height: 8,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xffffdd1f), Color(0xffffea7a)],
               ),
-            );
-          },
-        ),
+              borderRadius: BorderRadius.circular(4),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -1088,15 +1082,13 @@ class _HeaderButtonState extends State<_HeaderButton> {
           height: 24,
           decoration: BoxDecoration(
             color: _isHover
-                ? (widget.isClose ? const Color(0xffe84a4a) : const Color(0x75000000))
+                ? (widget.isClose
+                      ? const Color(0xffe84a4a)
+                      : const Color(0x75000000))
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Icon(
-            widget.icon,
-            color: Colors.white,
-            size: 16,
-          ),
+          child: Icon(widget.icon, color: Colors.white, size: 16),
         ),
       ),
     );
@@ -1130,11 +1122,7 @@ class _ActionIconState extends State<_ActionIcon> {
             shape: BoxShape.circle,
             color: _isHover ? const Color(0xffdfe1e7) : const Color(0xffebedf1),
           ),
-          child: Icon(
-            widget.icon,
-            color: const Color(0xffa5a8b3),
-            size: 18,
-          ),
+          child: Icon(widget.icon, color: const Color(0xffa5a8b3), size: 18),
         ),
       ),
     );

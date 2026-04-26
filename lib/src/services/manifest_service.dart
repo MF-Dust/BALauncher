@@ -30,6 +30,15 @@ class ManifestService {
   String originName(String tmpName) =>
       tmpName.replaceFirst(RegExp(r'\.tmp$'), '');
 
+  String localFilePath(String dirPath, String manifestPath) {
+    final parts = manifestPath
+        .replaceAll('\\', '/')
+        .split('/')
+        .where((part) => part.isNotEmpty)
+        .toList();
+    return p.joinAll([dirPath, ...parts]);
+  }
+
   GameManifest readManifestFile(String manifestPath) {
     final file = File(manifestPath);
     if (!file.existsSync()) return GameManifest.empty();
@@ -180,7 +189,7 @@ class ManifestService {
     final diff = <ManifestFile>[];
     for (var i = 0; i < fileList.length; i++) {
       final fileItem = fileList[i];
-      final stat = File(p.join(gamePath, fileItem.path)).statSync();
+      final stat = File(localFilePath(gamePath, fileItem.path)).statSync();
       if (stat.type == FileSystemEntityType.notFound ||
           stat.size != fileItem.sizeBytes) {
         diff.add(fileItem);
@@ -201,7 +210,7 @@ class ManifestService {
     final same = <ManifestFile>[];
     var totalRate = 0.0;
     for (final fileItem in fileList) {
-      final file = File(p.join(gamePath, fileItem.path));
+      final file = File(localFilePath(gamePath, fileItem.path));
       if (!file.existsSync()) {
         diff.add(fileItem);
         continue;
@@ -252,11 +261,11 @@ class ManifestService {
     }).toList();
     final result = await checkHash(list, gamePath, onProgress: onProgress);
     for (final fileItem in result.diff) {
-      final file = File(p.join(gamePath, fileItem.path));
+      final file = File(localFilePath(gamePath, fileItem.path));
       if (file.existsSync()) file.deleteSync();
     }
     for (final fileItem in result.same) {
-      final file = File(p.join(gamePath, fileItem.path));
+      final file = File(localFilePath(gamePath, fileItem.path));
       final target = File(originName(file.path));
       if (file.existsSync()) {
         if (target.existsSync()) target.deleteSync();
@@ -293,7 +302,7 @@ class ManifestService {
     void Function(double progress)? onProgress,
   }) async {
     for (var i = 0; i < deleteList.length; i++) {
-      final target = File(p.join(dir, deleteList[i].path));
+      final target = File(localFilePath(dir, deleteList[i].path));
       if (target.existsSync()) {
         await target.delete();
       }

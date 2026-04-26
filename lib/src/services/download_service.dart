@@ -188,7 +188,12 @@ class DownloadService {
   }) async {
     final totalSize = files.fold<int>(0, (sum, file) => sum + file.sizeBytes);
     var downloaded = files.fold<int>(0, (sum, file) {
-      final tmp = File(p.join(dirPath, _manifestService.tmpName(file.path)));
+      final tmp = File(
+        _manifestService.localFilePath(
+          dirPath,
+          _manifestService.tmpName(file.path),
+        ),
+      );
       if (!tmp.existsSync()) return sum;
       return sum + tmp.lengthSync().clamp(0, file.sizeBytes);
     });
@@ -231,7 +236,12 @@ class DownloadService {
 
   int beforeSafeDownloaded(String dirPath, List<ManifestFile> files) {
     return files.fold<int>(0, (sum, file) {
-      final tmp = File(p.join(dirPath, _manifestService.tmpName(file.path)));
+      final tmp = File(
+        _manifestService.localFilePath(
+          dirPath,
+          _manifestService.tmpName(file.path),
+        ),
+      );
       if (!tmp.existsSync()) return sum;
       return sum + tmp.lengthSync().clamp(0, file.sizeBytes);
     });
@@ -247,7 +257,12 @@ class DownloadService {
     required Stopwatch watch,
     required void Function(DownloadProgress progress) onProgress,
   }) async {
-    final target = File(p.join(dirPath, _manifestService.tmpName(file.path)));
+    final target = File(
+      _manifestService.localFilePath(
+        dirPath,
+        _manifestService.tmpName(file.path),
+      ),
+    );
     await target.parent.create(recursive: true);
     var currentStart = target.existsSync() ? target.lengthSync() : 0;
     if (currentStart > file.sizeBytes) {
@@ -292,7 +307,10 @@ class DownloadService {
   String _downloadUrl(String domain, String source, String relativePath) {
     final base = Uri.parse(domain);
     final sourceParts = source.split('/').where((item) => item.isNotEmpty);
-    final fileParts = relativePath.split('/').where((item) => item.isNotEmpty);
+    final fileParts = relativePath
+        .replaceAll('\\', '/')
+        .split('/')
+        .where((item) => item.isNotEmpty);
     return base
         .replace(pathSegments: [...sourceParts, ...fileParts])
         .toString();

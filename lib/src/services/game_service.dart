@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -33,10 +34,35 @@ class GameService {
     String currentPath, {
     bool fillSuffix = true,
   }) async {
-    nearestExistingDirectory(currentPath);
-    final selected = await FilePicker.platform.getDirectoryPath();
+    final selected = await FilePicker.getDirectoryPath(
+      initialDirectory: nearestExistingDirectory(currentPath),
+    );
     if (selected == null || selected.isEmpty) return null;
     return fillSuffix ? ensureGameInstallPath(selected) : selected;
+  }
+
+  String? resolveGameDirectory(String value) {
+    if (value.isEmpty) return null;
+    final normalized = p.normalize(value);
+    final candidates = <String>[
+      if (_sameName(p.basename(normalized), gameDirectoryName)) normalized,
+      if (_sameName(p.basename(normalized), yostarRootName))
+        p.join(normalized, gameDirectoryName),
+      p.join(normalized, yostarRootName, gameDirectoryName),
+    ];
+    final seen = <String>{};
+    for (final candidate in candidates) {
+      final key = p.normalize(candidate).toLowerCase();
+      if (!seen.add(key)) continue;
+      if (Directory(candidate).existsSync() &&
+          _sameName(p.basename(candidate), gameDirectoryName)) {
+        return candidate;
+      }
+    }
+    if (_sameName(p.basename(normalized), gameDirectoryName)) {
+      return normalized;
+    }
+    return null;
   }
 
   Future<String> diskFreeSpace(String path) async {
@@ -45,7 +71,7 @@ class GameService {
     if (!Platform.isWindows) return '--';
     final root = p
         .rootPrefix(existing)
-        .replaceAll(r'\', '')
+        .replaceAll('\\', '')
         .replaceAll(':', '');
     try {
       final result = await Process.run('powershell', [
@@ -61,12 +87,80 @@ class GameService {
   }
 
   GameConfig checkGame(String gamePath) {
-    if (gamePath.isEmpty || p.basename(gamePath) != gameDirectoryName) {
+    final resolved = resolveGameDirectory(gamePath);
+    if (resolved == null || !Directory(resolved).existsSync()) {
       return GameConfig.empty();
     }
-    return _manifestService.readGameConfigFile(
-      p.join(gamePath, gameConfigFileName),
+    final config = _manifestService.readGameConfigFile(
+      p.join(resolved, gameConfigFileName),
     );
+    return config.isValid ? config : _detectInstalledGame(resolved);
+  }
+
+  GameConfig _detectInstalledGame(String gamePath) {
+    final manifest = _manifestService.readManifestFile(
+      p.join(gamePath, manifestFileName),
+    );
+    if (manifest.name != gameTag || manifest.version.isEmpty) {
+      return GameConfig.empty();
+    }
+    final mainExe = _detectMainExecutable(gamePath, manifest);
+    if (mainExe == null) return GameConfig.empty();
+    final loader = _detectLoaderExecutable(gamePath);
+    if (loader != null) {
+      return GameConfig(
+        tag: gameTag,
+        version: manifest.version,
+        name: p.basenameWithoutExtension(loader),
+        params: [mainExe],
+      );
+    }
+    return GameConfig(
+      tag: gameTag,
+      version: manifest.version,
+      name: p.basenameWithoutExtension(mainExe),
+    );
+  }
+
+  String? _detectMainExecutable(String gamePath, GameManifest manifest) {
+    const preferred = 'BlueArchive.exe';
+    if (File(p.join(gamePath, preferred)).existsSync()) return preferred;
+    for (final file in manifest.files) {
+      final name = p.basename(file.path.replaceAll('\\', '/'));
+      final lower = name.toLowerCase();
+      if (lower.endsWith('.exe') &&
+          !lower.startsWith('xldr_') &&
+          !lower.contains('crashhandler')) {
+        if (File(p.join(gamePath, name)).existsSync()) return name;
+      }
+    }
+    return _listExecutables(gamePath).firstWhere((name) {
+      final lower = name.toLowerCase();
+      return !lower.startsWith('xldr_') && !lower.contains('crashhandler');
+    }, orElse: () => '').emptyToNull;
+  }
+
+  String? _detectLoaderExecutable(String gamePath) {
+    final loaderPattern = RegExp(
+      r'^xldr_.*_loader_x64\.exe$',
+      caseSensitive: false,
+    );
+    return _listExecutables(
+      gamePath,
+    ).firstWhere(loaderPattern.hasMatch, orElse: () => '').emptyToNull;
+  }
+
+  List<String> _listExecutables(String gamePath) {
+    try {
+      return Directory(gamePath)
+          .listSync()
+          .whereType<File>()
+          .map((file) => p.basename(file.path))
+          .where((name) => name.toLowerCase().endsWith('.exe'))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   Future<GameStartResult> startGame(GameConfig config, String gamePath) async {
@@ -81,17 +175,110 @@ class GameService {
     final exe = File(p.join(gamePath, '${config.name}.exe'));
     if (!exe.existsSync()) return GameStartResult.missing;
     try {
-      await Process.start(
-        exe.path,
-        config.params,
-        workingDirectory: gamePath,
-        mode: ProcessStartMode.detached,
+      await _startExecutable(
+        exe,
+        _resolveStartParams(gamePath, config.params),
+        gamePath,
       );
       await loadClickCodeFile(gamePath);
       return GameStartResult.started;
     } catch (_) {
       return GameStartResult.failed;
     }
+  }
+
+  Future<void> _startExecutable(
+    File exe,
+    List<String> params,
+    String workingDirectory,
+  ) async {
+    if (_requiresElevatedLaunch(exe)) {
+      await _startElevated(exe, params, workingDirectory);
+      return;
+    }
+    try {
+      await Process.start(
+        exe.path,
+        params,
+        workingDirectory: workingDirectory,
+        mode: ProcessStartMode.detached,
+      );
+    } on ProcessException catch (error) {
+      if (_isElevationFailure(error)) {
+        await _startElevated(exe, params, workingDirectory);
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  List<String> _resolveStartParams(String gamePath, List<String> params) {
+    return params.map((param) {
+      if (param.isEmpty || p.isAbsolute(param)) return param;
+      final candidate = p.join(gamePath, param);
+      return File(candidate).existsSync() ? candidate : param;
+    }).toList();
+  }
+
+  bool _requiresElevatedLaunch(File exe) {
+    if (!Platform.isWindows) return false;
+    return p.basename(exe.path).toLowerCase().startsWith('xldr_');
+  }
+
+  bool _isElevationFailure(ProcessException error) {
+    if (!Platform.isWindows) return false;
+    final message = error.toString().toLowerCase();
+    return message.contains('requires elevation') ||
+        message.contains('error code 740') ||
+        message.contains('请求的操作需要提升') ||
+        message.contains('740');
+  }
+
+  Future<void> _startElevated(
+    File exe,
+    List<String> params,
+    String workingDirectory,
+  ) async {
+    final args = params.map(_windowsArgument).join(' ');
+    final argumentList = args.isEmpty ? '' : ' -ArgumentList ${_psQuote(args)}';
+    final script =
+        "\$ErrorActionPreference = 'Stop'; "
+        'Start-Process -FilePath ${_psQuote(exe.path)}'
+        '$argumentList'
+        ' -WorkingDirectory ${_psQuote(workingDirectory)}'
+        ' -Verb RunAs';
+    final result = await Process.run('powershell', [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-EncodedCommand',
+      _powershellEncodedCommand(script),
+    ]);
+    if (result.exitCode != 0) {
+      throw ProcessException(
+        'powershell',
+        const [],
+        '${result.stdout}${result.stderr}',
+        result.exitCode,
+      );
+    }
+  }
+
+  String _powershellEncodedCommand(String script) {
+    final bytes = <int>[];
+    for (final unit in script.codeUnits) {
+      bytes
+        ..add(unit & 0xff)
+        ..add(unit >> 8);
+    }
+    return base64Encode(bytes);
+  }
+
+  String _psQuote(String value) => "'${value.replaceAll("'", "''")}'";
+
+  String _windowsArgument(String value) {
+    final escaped = value.replaceAll('"', r'\"');
+    return '"$escaped"';
   }
 
   Future<List<ManifestFile>> localGameStartCheck(String gamePath) async {
@@ -217,4 +404,11 @@ class GameService {
     if (url.isEmpty) return;
     await launchUrlString(url, mode: LaunchMode.externalApplication);
   }
+
+  bool _sameName(String left, String right) =>
+      left.toLowerCase() == right.toLowerCase();
+}
+
+extension on String {
+  String? get emptyToNull => isEmpty ? null : this;
 }
