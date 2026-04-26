@@ -1,0 +1,63 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/launcher_models.dart';
+
+class SettingsStore {
+  SettingsStore(this._prefs);
+
+  static const _downloadPathKey = 'downloadPath';
+  static const _downloadTaskKey = 'download-task';
+  static const _closeChoiceKey = 'close-choice';
+  static const _proxyConfigKey = 'proxy-config';
+  static const _imageCachePrefix = 'image-cache:';
+
+  final SharedPreferences _prefs;
+
+  static Future<SettingsStore> create() async {
+    return SettingsStore(await SharedPreferences.getInstance());
+  }
+
+  String get downloadPath => _prefs.getString(_downloadPathKey) ?? '';
+  Future<void> setDownloadPath(String value) =>
+      _prefs.setString(_downloadPathKey, value);
+  Future<void> clearDownloadPath() => _prefs.remove(_downloadPathKey);
+
+  String get closeChoice => _prefs.getString(_closeChoiceKey) ?? 'minimize';
+  Future<void> setCloseChoice(String value) =>
+      _prefs.setString(_closeChoiceKey, value);
+
+  ProxyMode get proxyMode {
+    return (_prefs.getString(_proxyConfigKey) ?? 'direct') == 'system'
+        ? ProxyMode.system
+        : ProxyMode.direct;
+  }
+
+  Future<void> setProxyMode(ProxyMode mode) =>
+      _prefs.setString(_proxyConfigKey, mode.name);
+
+  DownloadTask? get downloadTask {
+    final raw = _prefs.getString(_downloadTaskKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return DownloadTask.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      _prefs.remove(_downloadTaskKey);
+      return null;
+    }
+  }
+
+  Future<void> setDownloadTask(DownloadTask task) {
+    return _prefs.setString(_downloadTaskKey, jsonEncode(task.toJson()));
+  }
+
+  Future<void> clearDownloadTask() => _prefs.remove(_downloadTaskKey);
+
+  String? getCachedImage(String key) =>
+      _prefs.getString('$_imageCachePrefix$key');
+
+  Future<void> setCachedImage(String key, String value) {
+    return _prefs.setString('$_imageCachePrefix$key', value);
+  }
+}
