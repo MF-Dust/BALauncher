@@ -22,3 +22,4 @@ const startButtonHoverAsset = 'assets/btn_start_h-a0fdb2a2.png';
 const siteButtonAsset = 'assets/btn_site-4c6ed9f1.png';
 const siteButtonHoverAsset = 'assets/btn_site_h-d7121448.png';
 const trayIconAsset = 'assets/build.ico';
+const notificationAsset = 'assets/notification-8be8201c.png';

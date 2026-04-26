@@ -7,10 +7,21 @@ import '../constants.dart';
 import '../controller/launcher_controller.dart';
 import '../models/launcher_models.dart';
 
+const _yellow = Color(0xffffdd1f);
+const _yellowHover = Color(0xffffe75f);
+const _yellowActive = Color(0xffffd000);
+const _textPrimary = Color(0xff313233);
+const _textSecondary = Color(0xff7f7f7f);
+
 class LauncherApp extends StatelessWidget {
-  const LauncherApp({super.key, required this.controller});
+  const LauncherApp({
+    super.key,
+    required this.controller,
+    required this.onExit,
+  });
 
   final LauncherController controller;
+  final Future<void> Function() onExit;
 
   @override
   Widget build(BuildContext context) {
@@ -23,20 +34,21 @@ class LauncherApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xff2f87d8),
           primary: const Color(0xff2379c8),
-          secondary: const Color(0xffffc857),
+          secondary: _yellow,
           surface: const Color(0xfff7f9fc),
         ),
         fontFamily: 'Segoe UI',
       ),
-      home: _LauncherShell(controller: controller),
+      home: _LauncherShell(controller: controller, onExit: onExit),
     );
   }
 }
 
 class _LauncherShell extends StatefulWidget {
-  const _LauncherShell({required this.controller});
+  const _LauncherShell({required this.controller, required this.onExit});
 
   final LauncherController controller;
+  final Future<void> Function() onExit;
 
   @override
   State<_LauncherShell> createState() => _LauncherShellState();
@@ -44,58 +56,61 @@ class _LauncherShell extends StatefulWidget {
 
 class _LauncherShellState extends State<_LauncherShell> with WindowListener {
   LauncherController get controller => widget.controller;
+  int? _lastDialogId;
 
   @override
   void initState() {
     super.initState();
     windowManager.addListener(this);
-    controller.addListener(_showStatusMessage);
+    controller.addListener(_showControllerDialog);
   }
 
   @override
   void dispose() {
-    controller.removeListener(_showStatusMessage);
+    controller.removeListener(_showControllerDialog);
     windowManager.removeListener(this);
     super.dispose();
   }
 
-  void _showStatusMessage() {
-    final message = controller.statusMessage;
-    if (!mounted || message.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || controller.statusMessage.isEmpty) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(controller.statusMessage)));
-      controller.clearStatusMessage();
+  void _showControllerDialog() {
+    final request = controller.dialogRequest;
+    if (!mounted || request == null || request.id == _lastDialogId) return;
+    _lastDialogId = request.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final action = await _showLauncherDialog(context, request);
+      if (!mounted) return;
+      if (action == LauncherDialogAction.exitLauncher) {
+        await widget.onExit();
+      } else {
+        await controller.handleDialogAction(action);
+      }
     });
   }
 
   @override
   Future<void> onWindowClose() async {
     if (controller.busy) {
-      final close = await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Close launcher?'),
-          content: const Text('The current operation will pause.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Close'),
-            ),
-          ],
+      final action = await _showLauncherDialog(
+        context,
+        LauncherDialogRequest(
+          id: -1,
+          title: 'Close launcher?',
+          content: 'The current operation will pause.',
+          confirmText: 'Close',
+          cancelText: 'Cancel',
+          closeable: false,
         ),
       );
-      if (close != true) return;
-      await controller.pauseDownload();
+      if (action != LauncherDialogAction.none) return;
+      if (controller.task.active) await controller.pauseDownload();
     }
+    await _closeByPreference();
+  }
+
+  Future<void> _closeByPreference() async {
     if (controller.closeChoice == 'exit') {
-      await windowManager.destroy();
+      await widget.onExit();
     } else {
       await windowManager.hide();
     }
@@ -108,30 +123,231 @@ class _LauncherShellState extends State<_LauncherShell> with WindowListener {
       builder: (context, _) {
         return Scaffold(
           backgroundColor: Colors.transparent,
-          body: SizedBox.expand(
-            child: Stack(
-              children: [
-                Positioned.fill(child: _Background(controller: controller)),
+          body: Stack(
+            children: [
+              Positioned.fill(child: _Background(controller: controller)),
+              Positioned(
+                left: 0,
+                top: 0,
+                right: 0,
+                child: _Header(controller: controller),
+              ),
+              if (controller.initializing)
+                const Positioned.fill(child: _LoadingView())
+              else
                 Positioned.fill(
-                  child: Column(
-                    children: [
-                      _Header(controller: controller),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(34, 10, 34, 28),
-                          child: controller.initializing
-                              ? const _LoadingView()
-                              : _Content(controller: controller),
-                        ),
-                      ),
-                    ],
+                  top: 56,
+                  child: _Content(controller: controller),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+Future<LauncherDialogAction> _showLauncherDialog(
+  BuildContext context,
+  LauncherDialogRequest request,
+) async {
+  final result = await showDialog<LauncherDialogAction>(
+    context: context,
+    barrierDismissible: request.closeable,
+    builder: (_) => _LauncherMessageDialog(request: request),
+  );
+  return result ?? request.closeAction;
+}
+
+class _LauncherMessageDialog extends StatelessWidget {
+  const _LauncherMessageDialog({required this.request});
+
+  final LauncherDialogRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    final isNotice = request.style == LauncherDialogStyle.notice;
+    final width = isNotice ? 610.0 : 400.0;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(24),
+      child: Stack(
+        children: [
+          Container(
+            width: width,
+            padding: EdgeInsets.fromLTRB(24, isNotice ? 24 : 32, 24, 24),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: isNotice ? _noticeBody(context) : _messageBody(context),
+          ),
+          if (request.closeable)
+            Positioned(
+              right: 8,
+              top: 8,
+              child: IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.pop(context, request.closeAction),
+                icon: const Icon(Icons.close, size: 20),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _noticeBody(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned(
+          top: -24,
+          right: -24,
+          child: Opacity(
+            opacity: 0.95,
+            child: Image.asset(notificationAsset, width: 180),
+          ),
+        ),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    color: _yellow,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Icon(Icons.campaign, color: Colors.black),
+                ),
+                const SizedBox(width: 20),
+                Text(
+                  request.title,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black,
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            Container(
+              constraints: const BoxConstraints(minHeight: 200, maxHeight: 328),
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xfff8f8fa),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: SingleChildScrollView(
+                child: Text(
+                  request.content,
+                  style: const TextStyle(
+                    color: Color(0xff868686),
+                    fontSize: 14,
+                    height: 1.55,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: _YellowButton(
+                onPressed: () => Navigator.pop(context, request.confirmAction),
+                child: Text(request.confirmText),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _messageBody(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: request.style == LauncherDialogStyle.mini ? 28 : 46,
+          height: request.style == LauncherDialogStyle.mini ? 28 : 46,
+          decoration: BoxDecoration(
+            color: _yellow,
+            borderRadius: BorderRadius.circular(
+              request.style == LauncherDialogStyle.mini ? 2 : 4,
+            ),
           ),
-        );
-      },
+          child: const Icon(Icons.info, color: Color(0xff675700), size: 18),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                request.title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  height: 1.35,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.black,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                request.content,
+                style: const TextStyle(
+                  color: Color(0xff6a6a6a),
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+              if (request.highlightContent.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0x1fe84a4a),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    request.highlightContent,
+                    style: const TextStyle(
+                      color: Color(0xffe84a4a),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (request.cancelText != null)
+                    _SecondaryButton(
+                      onPressed: () =>
+                          Navigator.pop(context, request.cancelAction),
+                      child: Text(request.cancelText!),
+                    ),
+                  if (request.cancelText != null) const SizedBox(width: 16),
+                  _YellowButton(
+                    onPressed: () =>
+                        Navigator.pop(context, request.confirmAction),
+                    child: Text(request.confirmText),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -177,7 +393,7 @@ class _Header extends StatelessWidget {
                 margin: const EdgeInsets.symmetric(vertical: 14),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0x75000000), // rgba(0, 0, 0, 0.46)
+                  color: const Color(0x75000000),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
@@ -212,6 +428,7 @@ class _Header extends StatelessWidget {
   ) {
     return showDialog<void>(
       context: context,
+      barrierDismissible: true,
       builder: (_) => _SettingsDialog(controller: controller),
     );
   }
@@ -227,24 +444,24 @@ class _Content extends StatelessWidget {
     return Stack(
       children: [
         Positioned(
-          left: 10,
-          top: 92,
+          left: 44,
+          top: 94,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _BannerCarousel(controller: controller),
-              const SizedBox(height: 12),
+              if (controller.banners.isNotEmpty &&
+                  controller.newsCategories.isNotEmpty)
+                const SizedBox(height: 12),
               _NewsPanel(controller: controller),
             ],
           ),
         ),
-        Align(
-          alignment: Alignment.topRight,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 6, right: 6),
-            child: _SocialPanel(controller: controller),
-          ),
+        Positioned(
+          right: 40,
+          top: 6,
+          child: _SocialPanel(controller: controller),
         ),
         Align(
           alignment: Alignment.bottomCenter,
@@ -285,7 +502,7 @@ class _MenuView extends StatelessWidget {
     return Container(
       width: double.infinity,
       height: 132,
-      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
       decoration: const BoxDecoration(color: Colors.white),
       child: Row(
         children: [
@@ -297,68 +514,65 @@ class _MenuView extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Need ${controller.gameSize}    Available ${controller.freeSpace}',
-                      style: const TextStyle(
-                        color: Color(0xff7f7f7f),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
-                      ),
-                    ),
-                    InkWell(
-                      onTap: controller.selectInstalledGame,
-                      child: const Text(
-                        'Select installed game',
-                        style: TextStyle(
-                          color: Color(0xff7f7f7f),
+                    Expanded(
+                      child: Text(
+                        'Need ${controller.gameSize}    Available ${controller.freeSpace}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _textSecondary,
                           fontSize: 14,
-                          decoration: TextDecoration.underline,
+                          height: 1.4,
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 16),
+                    _LinkText(
+                      text: 'Select installed game',
+                      onTap: controller.selectInstalledGame,
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                Container(
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: const Color(0xfff7f8fa),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 16),
-                      const Text(
-                        'Choose Path',
-                        style: TextStyle(
-                          color: Color(0xff313233),
-                          fontSize: 14,
+                InkWell(
+                  onTap: () => controller.chooseInstallPath(),
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xfff7f8fa),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      children: [
+                        const Text(
+                          'Choose Path',
+                          style: TextStyle(color: _textPrimary, fontSize: 14),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          controller.gamePath,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xff7f7f7f),
-                            fontSize: 14,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            controller.gamePath.isEmpty
+                                ? 'Choose Path'
+                                : controller.gamePath,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _textSecondary,
+                              fontSize: 14,
+                            ),
                           ),
                         ),
-                      ),
-                      TextButton(
-                        onPressed: () => controller.chooseInstallPath(),
-                        child: const Text(
+                        const Text(
                           'Change',
                           style: TextStyle(
-                            color: Color(0xff313233),
+                            color: _textPrimary,
                             fontWeight: FontWeight.w500,
                             decoration: TextDecoration.underline,
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -368,19 +582,9 @@ class _MenuView extends StatelessWidget {
           SizedBox(
             width: 150,
             height: 68,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xffffdd1f),
-                foregroundColor: Colors.black,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
+            child: _YellowButton(
               onPressed: () => controller.startDownload(repair: false),
+              textStyle: const TextStyle(fontSize: 20),
               child: const Text('Install'),
             ),
           ),
@@ -408,20 +612,16 @@ class _ControlViewState extends State<_ControlView> {
     final controller = widget.controller;
     return Container(
       width: double.infinity,
-      height: 132,
+      height: 165,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: [0, 0.55, 1],
-          colors: [
-            Colors.transparent,
-            Color(0x26000000), // rgba(0, 0, 0, 0.15)
-            Color(0x70000000), // rgba(0, 0, 0, 0.44)
-          ],
+          stops: [0, 0.33, 1],
+          colors: [Colors.transparent, Color(0x74000000), Color(0xa8000000)],
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 22),
+      padding: const EdgeInsets.fromLTRB(24, 29, 24, 32),
       child: Stack(
         children: [
           Row(
@@ -442,13 +642,12 @@ class _ControlViewState extends State<_ControlView> {
           ),
           Positioned(
             right: 16,
-            bottom: 2,
+            bottom: -20,
             child: Text(
               'Version ${controller.gameVersion}',
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.5),
                 fontSize: 14,
-                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -466,21 +665,20 @@ class _DownloadView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = controller.downloadProgress;
+    final loading = controller.task.state == DownloadState.loading;
     return Container(
       width: double.infinity,
       height: 132,
-      padding: const EdgeInsets.fromLTRB(40, 24, 40, 20),
+      padding: const EdgeInsets.fromLTRB(40, 32, 40, 22),
       decoration: const BoxDecoration(color: Colors.white),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Downloading game resources ${progress.progress}% (${progress.downloadedSize}/${progress.totalSize})',
-            style: const TextStyle(
-              color: Color(0xff313233),
-              fontSize: 16,
-              fontWeight: FontWeight.w400,
-            ),
+            loading
+                ? 'Preparing download resources'
+                : 'Downloading game resources ${progress.progress}% (${progress.downloadedSize}/${progress.totalSize})',
+            style: const TextStyle(color: _textPrimary, fontSize: 16),
           ),
           const SizedBox(height: 12),
           Row(
@@ -489,7 +687,10 @@ class _DownloadView extends StatelessWidget {
               Expanded(
                 child: Column(
                   children: [
-                    _ProgressBar(progress: progress.progress.toDouble()),
+                    _ProgressBar(
+                      progress: progress.progress.toDouble(),
+                      striped: controller.task.active,
+                    ),
                     const SizedBox(height: 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -497,14 +698,14 @@ class _DownloadView extends StatelessWidget {
                         Text(
                           'Speed ${progress.speed}    Remaining ${progress.remaining}',
                           style: const TextStyle(
-                            color: Color(0xff7f7f7f),
+                            color: _textSecondary,
                             fontSize: 14,
                           ),
                         ),
                         Text(
                           'Version ${controller.gameVersion}',
                           style: const TextStyle(
-                            color: Color(0xff7f7f7f),
+                            color: _textSecondary,
                             fontSize: 14,
                           ),
                         ),
@@ -514,14 +715,24 @@ class _DownloadView extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 16),
-              _ActionIcon(
-                onTap: controller.task.state == DownloadState.paused
-                    ? controller.resumeDownload
-                    : controller.pauseDownload,
-                icon: controller.task.state == DownloadState.paused
-                    ? Icons.play_arrow
-                    : Icons.pause,
-              ),
+              if (loading)
+                const SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Color(0xffa5a8b3),
+                  ),
+                )
+              else
+                _ActionIcon(
+                  onTap: controller.task.state == DownloadState.paused
+                      ? controller.resumeDownload
+                      : controller.pauseDownload,
+                  icon: controller.task.state == DownloadState.paused
+                      ? Icons.play_arrow
+                      : Icons.pause,
+                ),
             ],
           ),
         ],
@@ -541,18 +752,14 @@ class _ProgressView extends StatelessWidget {
     return Container(
       width: double.infinity,
       height: 132,
-      padding: const EdgeInsets.fromLTRB(40, 24, 40, 20),
+      padding: const EdgeInsets.fromLTRB(40, 32, 40, 22),
       decoration: const BoxDecoration(color: Colors.white),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${_stageLabel(progress.stage)} ${progress.progress < 0 ? '' : '(${progress.progress.toStringAsFixed(1)}%)'}',
-            style: const TextStyle(
-              color: Color(0xff313233),
-              fontSize: 16,
-              fontWeight: FontWeight.w400,
-            ),
+            '${_stageLabel(progress.stage)} ${progress.progress <= 0 ? '' : '(${progress.progress.toStringAsFixed(2)}%)'}',
+            style: const TextStyle(color: _textPrimary, fontSize: 16),
           ),
           const SizedBox(height: 12),
           Row(
@@ -561,7 +768,10 @@ class _ProgressView extends StatelessWidget {
               Expanded(
                 child: Column(
                   children: [
-                    _ProgressBar(progress: progress.progress.clamp(0, 100)),
+                    _ProgressBar(
+                      progress: progress.progress.clamp(0, 100),
+                      striped: progress.stage != ProgressStage.done,
+                    ),
                     const SizedBox(height: 12),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -571,14 +781,14 @@ class _ProgressView extends StatelessWidget {
                               ? 'Extract Speed ${progress.speed}    Remaining ${progress.remaining}'
                               : '',
                           style: const TextStyle(
-                            color: Color(0xff7f7f7f),
+                            color: _textSecondary,
                             fontSize: 14,
                           ),
                         ),
                         Text(
                           'Version ${controller.gameVersion}',
                           style: const TextStyle(
-                            color: Color(0xff7f7f7f),
+                            color: _textSecondary,
                             fontSize: 14,
                           ),
                         ),
@@ -604,13 +814,14 @@ class _ProgressView extends StatelessWidget {
   }
 
   String _stageLabel(ProgressStage stage) {
+    if (controller.uninstalling) return 'Uninstalling, please wait';
     return switch (stage) {
-      ProgressStage.updateTips => 'Preparing update',
-      ProgressStage.updateCheck => 'Checking resources',
-      ProgressStage.repairCheck => 'Repair checking',
-      ProgressStage.repairConfirm => 'Repair ready',
+      ProgressStage.updateTips => 'Getting update information',
+      ProgressStage.updateCheck => 'Checking update files',
+      ProgressStage.repairCheck => 'Checking local resources',
+      ProgressStage.repairConfirm => 'Confirming repair files',
       ProgressStage.checkGame => 'Verifying files',
-      ProgressStage.installGame => 'Installing',
+      ProgressStage.installGame => 'Installing game',
       ProgressStage.done => 'Done',
       ProgressStage.error => 'Error',
       ProgressStage.idle => 'Working',
@@ -638,7 +849,7 @@ class _NewsPanel extends StatelessWidget {
       width: 460,
       height: 144,
       decoration: BoxDecoration(
-        color: const Color(0x80000000), // rgba(0, 0, 0, 0.5)
+        color: const Color(0x80000000),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Column(
@@ -646,9 +857,9 @@ class _NewsPanel extends StatelessWidget {
           Container(
             height: 36,
             padding: const EdgeInsets.all(4),
-            decoration: const BoxDecoration(
-              color: Color(0x66000000), // rgba(0, 0, 0, 0.4)
-              borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
+            decoration: BoxDecoration(
+              color: const Color(0x66000000),
+              borderRadius: BorderRadius.circular(4),
             ),
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
@@ -662,17 +873,16 @@ class _NewsPanel extends StatelessWidget {
                     alignment: Alignment.center,
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     decoration: BoxDecoration(
-                      color: isSelected
-                          ? const Color(0xffffdd1f)
-                          : Colors.transparent,
+                      color: isSelected ? _yellowActive : Colors.transparent,
                       borderRadius: BorderRadius.circular(4),
                     ),
                     child: Text(
                       category.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: isSelected ? Colors.black : Colors.white,
                         fontSize: 16,
-                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ),
@@ -682,13 +892,13 @@ class _NewsPanel extends StatelessWidget {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              padding: const EdgeInsets.all(12),
               child: SingleChildScrollView(
                 child: Column(
                   children: [
                     for (final item in selectedCategory.items)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.only(bottom: 12),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -707,12 +917,16 @@ class _NewsPanel extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 20),
-                            Text(
-                              item.date,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.6),
-                                fontSize: 13,
+                            const SizedBox(width: 29),
+                            SizedBox(
+                              width: 80,
+                              child: Text(
+                                item.date,
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.6),
+                                  fontSize: 13,
+                                ),
                               ),
                             ),
                           ],
@@ -742,6 +956,7 @@ class _BannerCarouselState extends State<_BannerCarousel> {
   late final PageController _pageController;
   Timer? _timer;
   int _currentPage = 0;
+  bool _hover = false;
 
   @override
   void initState() {
@@ -750,17 +965,35 @@ class _BannerCarouselState extends State<_BannerCarousel> {
     _startTimer();
   }
 
+  @override
+  void didUpdateWidget(covariant _BannerCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller.bannerLoop != widget.controller.bannerLoop ||
+        oldWidget.controller.bannerInterval !=
+            widget.controller.bannerInterval ||
+        oldWidget.controller.banners.length !=
+            widget.controller.banners.length) {
+      _startTimer();
+    }
+  }
+
   void _startTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 5), (timer) {
-      if (widget.controller.banners.isEmpty) return;
-      final next = (_currentPage + 1) % widget.controller.banners.length;
-      _pageController.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 500),
-        curve: Curves.easeInOut,
-      );
-    });
+    if (!widget.controller.bannerLoop || widget.controller.banners.length < 2) {
+      return;
+    }
+    _timer = Timer.periodic(widget.controller.bannerInterval, (_) => _go(1));
+  }
+
+  void _go(int delta) {
+    final banners = widget.controller.banners;
+    if (banners.isEmpty || !_pageController.hasClients) return;
+    final next = (_currentPage + delta) % banners.length;
+    _pageController.animateToPage(
+      next < 0 ? banners.length - 1 : next,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeInOut,
+    );
   }
 
   @override
@@ -774,61 +1007,95 @@ class _BannerCarouselState extends State<_BannerCarousel> {
   Widget build(BuildContext context) {
     final banners = widget.controller.banners;
     if (banners.isEmpty) return const SizedBox.shrink();
+    final only = widget.controller.newsCategories.isEmpty;
 
-    return Container(
-      width: 460,
-      height: 220,
-      decoration: BoxDecoration(
-        color: const Color(0xffd8d8d8),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: const Color(0x99ffdd1f)),
-      ),
-      child: Stack(
-        children: [
-          PageView.builder(
-            controller: _pageController,
-            onPageChanged: (page) => setState(() => _currentPage = page),
-            itemCount: banners.length,
-            itemBuilder: (context, index) {
-              final banner = banners[index];
-              return InkWell(
-                onTap: () => widget.controller.openExternalUrl(banner.linkUrl),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: SizedBox(
+        width: only ? 585 : 460,
+        height: only ? 356 : 220,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xffd8d8d8),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: const Color(0x99ffdd1f)),
+                ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(4),
-                  child: Image.network(
-                    banner.imageUrl,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => const Center(
-                      child: Icon(Icons.broken_image, color: Colors.grey),
-                    ),
+                  child: PageView.builder(
+                    controller: _pageController,
+                    onPageChanged: (page) =>
+                        setState(() => _currentPage = page),
+                    itemCount: banners.length,
+                    itemBuilder: (context, index) {
+                      final banner = banners[index];
+                      return InkWell(
+                        onTap: () =>
+                            widget.controller.openExternalUrl(banner.linkUrl),
+                        child: Image.network(
+                          banner.imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              const Center(
+                                child: Icon(
+                                  Icons.broken_image,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                        ),
+                      );
+                    },
                   ),
                 ),
-              );
-            },
-          ),
-          Positioned(
-            bottom: 8,
-            left: 0,
-            right: 0,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (int i = 0; i < banners.length; i++)
-                  Container(
-                    width: 8,
-                    height: 8,
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _currentPage == i
-                          ? const Color(0xffffdd1f)
-                          : Colors.white.withValues(alpha: 0.5),
-                    ),
-                  ),
-              ],
+              ),
+            ),
+            if (_hover && banners.length > 1) ...[
+              _BannerNavButton(left: true, onTap: () => _go(-1)),
+              _BannerNavButton(left: false, onTap: () => _go(1)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BannerNavButton extends StatelessWidget {
+  const _BannerNavButton({required this.left, required this.onTap});
+
+  final bool left;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: left ? 0 : null,
+      right: left ? null : 0,
+      top: 0,
+      bottom: 0,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          width: 80,
+          alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: left ? Alignment.centerLeft : Alignment.centerRight,
+              end: left ? Alignment.centerRight : Alignment.centerLeft,
+              colors: const [Color(0x80000000), Colors.transparent],
             ),
           ),
-        ],
+          child: Icon(
+            left ? Icons.chevron_left : Icons.chevron_right,
+            color: Colors.white.withValues(alpha: 0.75),
+            size: 32,
+          ),
+        ),
       ),
     );
   }
@@ -841,16 +1108,25 @@ class _SocialPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (controller.socialLinks.isEmpty) return const SizedBox.shrink();
+    final links = [
+      ...controller.socialLinks,
+      if (controller.supportContact.enabled)
+        SocialLink(
+          channel: 'Support',
+          url: controller.supportContact.launchUrl,
+        ),
+    ];
+    if (links.isEmpty) return const SizedBox.shrink();
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final item in controller.socialLinks.take(5))
+        for (var i = 0; i < links.length; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: _SocialIconButton(
-              onTap: () => controller.openExternalUrl(item.url),
-              channel: item.channel,
+              item: links[i],
+              index: i,
+              onTap: () => controller.openExternalUrl(links[i].url),
             ),
           ),
       ],
@@ -859,10 +1135,15 @@ class _SocialPanel extends StatelessWidget {
 }
 
 class _SocialIconButton extends StatefulWidget {
-  const _SocialIconButton({required this.onTap, required this.channel});
+  const _SocialIconButton({
+    required this.item,
+    required this.index,
+    required this.onTap,
+  });
 
+  final SocialLink item;
+  final int index;
   final VoidCallback onTap;
-  final String channel;
 
   @override
   State<_SocialIconButton> createState() => _SocialIconButtonState();
@@ -873,183 +1154,621 @@ class _SocialIconButtonState extends State<_SocialIconButton> {
 
   @override
   Widget build(BuildContext context) {
+    final hasQr = widget.item.qrUrl.isNotEmpty;
     return MouseRegion(
       onEnter: (_) => setState(() => _isHover = true),
       onExit: (_) => setState(() => _isHover = false),
-      child: InkWell(
-        onTap: widget.onTap,
-        child: Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: _isHover
-                  ? const Color(0xffdec774)
-                  : const Color(0x99dec774),
-              width: 1,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          InkWell(
+            onTap: widget.item.url.isEmpty ? null : widget.onTap,
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: _isHover
+                      ? const Color(0xffdec774)
+                      : const Color(0x99dec774),
+                ),
+              ),
+              child: Icon(
+                _getIcon(widget.item.channel),
+                color: Colors.white,
+                size: 22,
+              ),
             ),
           ),
-          child: Icon(_getIcon(widget.channel), color: Colors.white, size: 24),
-        ),
+          if (_isHover && hasQr)
+            Positioned(
+              right: 52,
+              top: -4.0 - widget.index * 10,
+              child: Row(
+                children: [
+                  Container(
+                    width: 160,
+                    height: 160,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Image.network(
+                      widget.item.qrUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => const Icon(
+                        Icons.qr_code,
+                        color: Color(0xff8a8a8a),
+                        size: 72,
+                      ),
+                    ),
+                  ),
+                  const _QrArrow(),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
 
   IconData _getIcon(String channel) {
-    if (channel.contains('Twitter') || channel.contains('X')) {
-      return Icons.close;
+    final lower = channel.toLowerCase();
+    if (lower.contains('youtube')) return Icons.play_arrow;
+    if (lower == 'x' || lower.contains('twitter')) return Icons.close;
+    if (lower.contains('cafe')) return Icons.local_cafe;
+    if (lower.contains('discord') || lower.contains('reddit')) {
+      return Icons.forum;
     }
-    if (channel.contains('YouTube')) return Icons.play_arrow;
-    return Icons.headset;
+    if (lower.contains('support') || lower.contains('contact')) {
+      return Icons.support_agent;
+    }
+    return Icons.public;
   }
 }
 
-class _SettingsDialog extends StatelessWidget {
+class _QrArrow extends StatelessWidget {
+  const _QrArrow();
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(size: const Size(12, 18), painter: _QrArrowPainter());
+  }
+}
+
+class _QrArrowPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, size.height / 2)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _SettingsDialog extends StatefulWidget {
   const _SettingsDialog({required this.controller});
 
   final LauncherController controller;
 
   @override
+  State<_SettingsDialog> createState() => _SettingsDialogState();
+}
+
+class _SettingsDialogState extends State<_SettingsDialog> {
+  late var _closeChoice = widget.controller.closeChoice;
+  late var _proxy = widget.controller.proxyMode;
+
+  LauncherController get controller => widget.controller;
+
+  @override
   Widget build(BuildContext context) {
-    var closeChoice = controller.closeChoice;
-    var proxy = controller.proxyMode;
-    return StatefulBuilder(
-      builder: (context, setState) {
-        return AlertDialog(
-          title: const Text('Settings'),
-          content: SizedBox(
-            width: 520,
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(24),
+      child: AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) {
+          return Container(
+            width: 692,
+            constraints: const BoxConstraints(maxHeight: 690),
+            padding: const EdgeInsets.fromLTRB(40, 32, 30, 26),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Current launcher version: ${controller.clientVersion}'),
-                const SizedBox(height: 16),
-                const Text('Proxy'),
-                SegmentedButton<ProxyMode>(
-                  segments: const [
-                    ButtonSegment(
-                      value: ProxyMode.direct,
-                      label: Text('Direct'),
-                    ),
-                    ButtonSegment(
-                      value: ProxyMode.system,
-                      label: Text('System'),
-                    ),
-                  ],
-                  selected: {proxy},
-                  onSelectionChanged: (value) {
-                    proxy = value.single;
-                    setState(() {});
-                    controller.setProxyMode(proxy);
-                  },
-                ),
-                const SizedBox(height: 16),
-                const Text('Close'),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'minimize', label: Text('Minimize')),
-                    ButtonSegment(value: 'exit', label: Text('Exit')),
-                  ],
-                  selected: {closeChoice},
-                  onSelectionChanged: (value) {
-                    closeChoice = value.single;
-                    setState(() {});
-                    controller.setCloseChoice(closeChoice);
-                  },
-                ),
-                const SizedBox(height: 16),
                 Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        controller.gamePath,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                    const Text(
+                      'Settings',
+                      style: TextStyle(
+                        color: Colors.black,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: controller.hasGame
-                          ? null
-                          : () =>
-                                controller.chooseInstallPath(fillSuffix: false),
-                      icon: const Icon(Icons.folder_open),
-                      label: const Text('Change'),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close, color: Color(0xff656565)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: Column(
+                      children: [
+                        _SettingsItem(
+                          icon: Icons.info,
+                          title: 'Current game version',
+                          content: controller.hasGame
+                              ? controller.gameUpdateAvailable
+                                    ? '${controller.gameVersion} (latest: ${controller.latestGameVersion})'
+                                    : controller.gameVersion
+                              : '-',
+                          operation: _YellowButton(
+                            onPressed:
+                                controller.gameUpdateAvailable &&
+                                    !controller.busy
+                                ? () {
+                                    Navigator.pop(context);
+                                    controller.startDownload(repair: false);
+                                  }
+                                : null,
+                            child: const Text('Update Game'),
+                          ),
+                        ),
+                        _SettingsItem(
+                          icon: Icons.power_settings_new,
+                          title: 'Close behavior',
+                          contentWidget: SegmentedButton<String>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(
+                                value: 'minimize',
+                                label: Text('Minimize to tray'),
+                              ),
+                              ButtonSegment(
+                                value: 'exit',
+                                label: Text('Exit launcher'),
+                              ),
+                            ],
+                            selected: {_closeChoice},
+                            onSelectionChanged: (value) {
+                              setState(() => _closeChoice = value.single);
+                              controller.setCloseChoice(_closeChoice);
+                            },
+                          ),
+                        ),
+                        _SettingsItem(
+                          icon: Icons.dns,
+                          title: 'Proxy',
+                          contentWidget: SegmentedButton<ProxyMode>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(
+                                value: ProxyMode.direct,
+                                label: Text('Direct'),
+                              ),
+                              ButtonSegment(
+                                value: ProxyMode.system,
+                                label: Text('System proxy'),
+                              ),
+                            ],
+                            selected: {_proxy},
+                            onSelectionChanged: (value) {
+                              setState(() => _proxy = value.single);
+                              controller.setProxyMode(_proxy);
+                            },
+                          ),
+                          bottom:
+                              'Restart the game client for proxy changes to apply.',
+                        ),
+                        _SettingsItem(
+                          icon: Icons.folder,
+                          title: 'Game launch path',
+                          content:
+                              'Choose a path if the game was not detected.',
+                          bottomWidget: Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: controller.hasGame
+                                      ? null
+                                      : () => controller.chooseInstallPath(
+                                          fillSuffix: false,
+                                        ),
+                                  child: Container(
+                                    height: 40,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            controller.gamePath.isEmpty
+                                                ? '--'
+                                                : controller.gamePath,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: _textSecondary,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                        ),
+                                        if (!controller.hasGame)
+                                          const Text(
+                                            'Change Path',
+                                            style: TextStyle(
+                                              color: _textPrimary,
+                                              decoration:
+                                                  TextDecoration.underline,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (controller.hasGame) ...[
+                                const SizedBox(width: 24),
+                                _LinkText(
+                                  text: 'Uninstall Game',
+                                  color: const Color(0xffd02c2c),
+                                  onTap: () => _confirmUninstall(context),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        _SettingsItem(
+                          icon: Icons.build,
+                          title: 'Repair',
+                          content:
+                              'Run a full repair if the game cannot run normally.',
+                          operation: _YellowButton(
+                            onPressed: controller.hasGame && !controller.busy
+                                ? () => _confirmRepair(context)
+                                : null,
+                            child: const Text('Full Repair'),
+                          ),
+                          bottom:
+                              'The repair may take a long time. Avoid running other disk-heavy tasks while it is working.',
+                        ),
+                        if (controller.aboutEnabled)
+                          _SettingsItem(
+                            icon: Icons.article,
+                            title: 'About',
+                            contentWidget: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 16,
+                                  children: [
+                                    if (controller.aboutProtocol.isNotEmpty)
+                                      _LinkText(
+                                        text: 'User Agreement',
+                                        color: const Color(0xff3a7cff),
+                                        onTap: () => controller.openExternalUrl(
+                                          controller.aboutProtocol,
+                                        ),
+                                      ),
+                                    if (controller.aboutPrivacy.isNotEmpty)
+                                      _LinkText(
+                                        text: 'Privacy Policy',
+                                        color: const Color(0xff3a7cff),
+                                        onTap: () => controller.openExternalUrl(
+                                          controller.aboutPrivacy,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                if (controller.aboutCopyright.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    controller.aboutCopyright,
+                                    style: const TextStyle(
+                                      color: Color(0xff868686),
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  children: [
+                    TextButton(
+                      onPressed: controller.checkLauncherUpdate,
+                      child: const Text('Check Launcher Update'),
+                    ),
+                    Text(
+                      'Current launcher version: ${controller.clientVersion}',
+                      style: const TextStyle(
+                        color: Color(0xffaaaaaa),
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton.icon(
-              onPressed: () => controller.checkLauncherUpdate(),
-              icon: const Icon(Icons.system_update),
-              label: const Text('Update'),
-            ),
-            TextButton.icon(
-              onPressed: controller.hasGame
-                  ? () {
-                      Navigator.pop(context);
-                      controller.startDownload(repair: true);
-                    }
-                  : null,
-              icon: const Icon(Icons.build),
-              label: const Text('Repair'),
-            ),
-            TextButton.icon(
-              onPressed: controller.hasGame
-                  ? () {
-                      Navigator.pop(context);
-                      controller.uninstall();
-                    }
-                  : null,
-              icon: const Icon(Icons.delete),
-              label: const Text('Uninstall'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Done'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.progress});
-
-  final double progress;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      height: 8,
-      decoration: BoxDecoration(
-        color: const Color(0xffebedf1),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
-            width: (MediaQuery.of(context).size.width - 124) * (progress / 100),
-            height: 8,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xffffdd1f), Color(0xffffea7a)],
-              ),
-              borderRadius: BorderRadius.circular(4),
             ),
           );
         },
       ),
     );
   }
+
+  Future<void> _confirmRepair(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    final action = await _showLauncherDialog(
+      context,
+      const LauncherDialogRequest(
+        id: -2,
+        title: 'Reminder',
+        content:
+            'The repair process may take a long time, and interrupting it may result in missing or damaged files.',
+        confirmText: 'Confirm',
+        cancelText: 'Cancel',
+        closeable: false,
+      ),
+    );
+    if (!mounted || action != LauncherDialogAction.none) return;
+    navigator.pop();
+    await controller.startDownload(repair: true);
+  }
+
+  Future<void> _confirmUninstall(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    final action = await _showLauncherDialog(
+      context,
+      LauncherDialogRequest(
+        id: -3,
+        title: 'Uninstall game?',
+        content:
+            'After uninstalling, the game content must be downloaded again.',
+        style: LauncherDialogStyle.mini,
+        confirmText: 'Uninstall',
+        cancelText: 'Cancel',
+        highlightContent: controller.gamePath,
+        closeable: false,
+      ),
+    );
+    if (!mounted || action != LauncherDialogAction.none) return;
+    navigator.pop();
+    await controller.uninstall();
+  }
+}
+
+class _SettingsItem extends StatelessWidget {
+  const _SettingsItem({
+    required this.icon,
+    required this.title,
+    this.content = '',
+    this.contentWidget,
+    this.operation,
+    this.bottom,
+    this.bottomWidget,
+  });
+
+  final IconData icon;
+  final String title;
+  final String content;
+  final Widget? contentWidget;
+  final Widget? operation;
+  final String? bottom;
+  final Widget? bottomWidget;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(24, 24, 20, 24),
+      decoration: BoxDecoration(
+        color: const Color(0xfff8f8f8),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: _yellow,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Icon(icon, color: const Color(0xff675700), size: 20),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.black,
+                        fontSize: 14,
+                        height: 1.55,
+                      ),
+                    ),
+                    if (contentWidget != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: contentWidget,
+                      )
+                    else
+                      Text(
+                        content,
+                        style: const TextStyle(
+                          color: Color(0xff868686),
+                          fontSize: 14,
+                          height: 1.55,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (operation != null) ...[const SizedBox(width: 24), operation!],
+            ],
+          ),
+          if (bottom != null || bottomWidget != null) ...[
+            const SizedBox(height: 8),
+            bottomWidget ??
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0x1affdd1f),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    bottom!,
+                    style: const TextStyle(
+                      color: Color(0xff868686),
+                      fontSize: 14,
+                      height: 1.55,
+                    ),
+                  ),
+                ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({required this.progress, this.striped = false});
+
+  final double progress;
+  final bool striped;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = (progress / 100).clamp(0.0, 1.0);
+    return Container(
+      width: double.infinity,
+      height: striped ? 16 : 12,
+      decoration: BoxDecoration(
+        color: const Color(0xfff7f8fa),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: value,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [Color(0xffffe75f), _yellow],
+            ),
+            borderRadius: BorderRadius.circular(5),
+          ),
+          child: striped ? const _ProgressStripe() : const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProgressStripe extends StatefulWidget {
+  const _ProgressStripe();
+
+  @override
+  State<_ProgressStripe> createState() => _ProgressStripeState();
+}
+
+class _ProgressStripeState extends State<_ProgressStripe>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        return CustomPaint(
+          painter: _StripePainter(offset: _controller.value * 32),
+        );
+      },
+    );
+  }
+}
+
+class _StripePainter extends CustomPainter {
+  const _StripePainter({required this.offset});
+
+  final double offset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0xffffea7a);
+    for (var x = -32.0 - offset; x < size.width + 32; x += 32) {
+      final path = Path()
+        ..moveTo(x, size.height)
+        ..lineTo(x + 16, 0)
+        ..lineTo(x + 32, 0)
+        ..lineTo(x + 16, size.height)
+        ..close();
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StripePainter oldDelegate) =>
+      oldDelegate.offset != offset;
 }
 
 class _HeaderButton extends StatefulWidget {
@@ -1148,6 +1867,127 @@ class _ImageButton extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Image.asset(asset, width: 264, height: 72, fit: BoxFit.contain),
+      ),
+    );
+  }
+}
+
+class _YellowButton extends StatefulWidget {
+  const _YellowButton({
+    required this.onPressed,
+    required this.child,
+    this.textStyle,
+  });
+
+  final VoidCallback? onPressed;
+  final Widget child;
+  final TextStyle? textStyle;
+
+  @override
+  State<_YellowButton> createState() => _YellowButtonState();
+}
+
+class _YellowButtonState extends State<_YellowButton> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = widget.onPressed == null;
+    final color = disabled
+        ? const Color(0xffe1e1e1)
+        : _down
+        ? _yellowActive
+        : _hover
+        ? _yellowHover
+        : _yellow;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() {
+        _hover = false;
+        _down = false;
+      }),
+      child: GestureDetector(
+        onTapDown: disabled ? null : (_) => setState(() => _down = true),
+        onTapUp: disabled ? null : (_) => setState(() => _down = false),
+        onTapCancel: disabled ? null : () => setState(() => _down = false),
+        onTap: widget.onPressed,
+        child: Container(
+          height: 40,
+          constraints: const BoxConstraints(minWidth: 88),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: DefaultTextStyle(
+            style: (widget.textStyle ?? const TextStyle(fontSize: 14)).copyWith(
+              color: disabled ? const Color(0xff9f9f9f) : Colors.black,
+              fontWeight: FontWeight.w400,
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SecondaryButton extends StatelessWidget {
+  const _SecondaryButton({required this.onPressed, required this.child});
+
+  final VoidCallback onPressed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(88, 40),
+        foregroundColor: Colors.black,
+        side: const BorderSide(color: Colors.black),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _LinkText extends StatefulWidget {
+  const _LinkText({
+    required this.text,
+    required this.onTap,
+    this.color = _textSecondary,
+  });
+
+  final String text;
+  final VoidCallback onTap;
+  final Color color;
+
+  @override
+  State<_LinkText> createState() => _LinkTextState();
+}
+
+class _LinkTextState extends State<_LinkText> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: Text(
+          widget.text,
+          style: TextStyle(
+            color: _hover ? const Color(0xff3f3f3f) : widget.color,
+            fontSize: 14,
+            decoration: TextDecoration.underline,
+          ),
+        ),
       ),
     );
   }

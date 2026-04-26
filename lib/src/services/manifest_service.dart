@@ -272,17 +272,19 @@ class ManifestService {
         await file.rename(target.path);
       }
     }
-    final manifestFile = File(manifestPath);
-    if (manifestFile.existsSync()) {
-      final target = File(originName(manifestPath));
-      if (target.existsSync()) target.deleteSync();
-      await manifestFile.rename(target.path);
-    }
-    final configFile = File(configPath);
-    if (configFile.existsSync()) {
-      final target = File(originName(configPath));
-      if (target.existsSync()) target.deleteSync();
-      await configFile.rename(target.path);
+    if (result.diff.isEmpty) {
+      final manifestFile = File(manifestPath);
+      if (manifestFile.existsSync()) {
+        final target = File(originName(manifestPath));
+        if (target.existsSync()) target.deleteSync();
+        await manifestFile.rename(target.path);
+      }
+      final configFile = File(configPath);
+      if (configFile.existsSync()) {
+        final target = File(originName(configPath));
+        if (target.existsSync()) target.deleteSync();
+        await configFile.rename(target.path);
+      }
     }
     return result.diff
         .map(

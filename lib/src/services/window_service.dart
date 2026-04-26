@@ -57,6 +57,7 @@ class WindowService with TrayListener {
   Future<void> destroy() async {
     trayManager.removeListener(this);
     await trayManager.destroy();
+    await windowManager.setPreventClose(false);
     await windowManager.destroy();
   }
 

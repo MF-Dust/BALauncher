@@ -334,27 +334,33 @@ class GameService {
     } catch (_) {}
   }
 
-  Future<bool> uninstall(
+  Future<UninstallResult> uninstall(
     String gamePath, {
     void Function(double progress)? onProgress,
   }) async {
-    if (!_canUninstall(gamePath)) return false;
+    if (!_canUninstall(gamePath)) return UninstallResult.invalidPath;
     final config = checkGame(gamePath);
-    if (!config.isValid) return false;
-    if (await isExeRunning('${config.name}.exe')) return false;
-    final manifest = _manifestService.readManifestFile(
-      p.join(gamePath, manifestFileName),
-    );
-    await _manifestService.removeFiles(
-      gamePath,
-      manifest.files,
-      onProgress: onProgress,
-    );
-    for (final name in [manifestFileName, gameConfigFileName]) {
-      final file = File(p.join(gamePath, name));
-      if (file.existsSync()) await file.delete();
+    if (!config.isValid) return UninstallResult.invalidGame;
+    if (await isExeRunning('${config.name}.exe')) {
+      return UninstallResult.gameRunning;
     }
-    return true;
+    try {
+      final manifest = _manifestService.readManifestFile(
+        p.join(gamePath, manifestFileName),
+      );
+      await _manifestService.removeFiles(
+        gamePath,
+        manifest.files,
+        onProgress: onProgress,
+      );
+      for (final name in [manifestFileName, gameConfigFileName]) {
+        final file = File(p.join(gamePath, name));
+        if (file.existsSync()) await file.delete();
+      }
+      return UninstallResult.success;
+    } catch (_) {
+      return UninstallResult.failed;
+    }
   }
 
   bool _canUninstall(String gamePath) {

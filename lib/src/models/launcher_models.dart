@@ -4,6 +4,44 @@ enum LauncherView { menu, download, progress, control }
 
 enum DownloadState { idle, loading, downloading, paused }
 
+enum LauncherDialogStyle { message, mini, notice }
+
+enum LauncherDialogAction {
+  none,
+  cancel,
+  exitLauncher,
+  retryDownload,
+  updateGame,
+  quickRepair,
+}
+
+enum LauncherErrorKind {
+  none,
+  noSpace,
+  network,
+  manifest,
+  system,
+  downloadFailed,
+  noGame,
+  damaged,
+  updateRequired,
+  uninstallFailed,
+  uninstallRunning,
+  launcherUpdateUnavailable,
+}
+
+enum LauncherUpdateState {
+  idle,
+  checking,
+  available,
+  downloading,
+  downloaded,
+  unavailable,
+  error,
+}
+
+enum UninstallResult { success, invalidPath, invalidGame, gameRunning, failed }
+
 enum ProgressStage {
   idle,
   updateTips,
@@ -16,8 +54,40 @@ enum ProgressStage {
   error,
 }
 
+class LauncherDialogRequest {
+  const LauncherDialogRequest({
+    required this.id,
+    required this.title,
+    required this.content,
+    this.style = LauncherDialogStyle.message,
+    this.confirmText = 'Confirm',
+    this.cancelText,
+    this.confirmAction = LauncherDialogAction.none,
+    this.cancelAction = LauncherDialogAction.cancel,
+    this.closeAction = LauncherDialogAction.cancel,
+    this.closeable = true,
+    this.highlightContent = '',
+  });
+
+  final int id;
+  final String title;
+  final String content;
+  final LauncherDialogStyle style;
+  final String confirmText;
+  final String? cancelText;
+  final LauncherDialogAction confirmAction;
+  final LauncherDialogAction cancelAction;
+  final LauncherDialogAction closeAction;
+  final bool closeable;
+  final String highlightContent;
+}
+
 class BannerItem {
-  const BannerItem({this.title = '', required this.imageUrl, this.linkUrl = ''});
+  const BannerItem({
+    this.title = '',
+    required this.imageUrl,
+    this.linkUrl = '',
+  });
 
   final String title;
   final String imageUrl;
@@ -25,11 +95,7 @@ class BannerItem {
 }
 
 class NewsItem {
-  const NewsItem({
-    required this.title,
-    this.date = '',
-    this.linkUrl = '',
-  });
+  const NewsItem({required this.title, this.date = '', this.linkUrl = ''});
 
   final String title;
   final String date;
@@ -51,8 +117,111 @@ class SocialLink {
   final String qrUrl;
 }
 
+class SupportContact {
+  const SupportContact({
+    this.enabled = false,
+    this.webUrl = '',
+    this.mailUrl = '',
+  });
+
+  final bool enabled;
+  final String webUrl;
+  final String mailUrl;
+
+  String get launchUrl {
+    if (webUrl.isNotEmpty) return webUrl;
+    if (mailUrl.isNotEmpty) return 'mailto:$mailUrl';
+    return '';
+  }
+}
+
+class MediaInfo {
+  const MediaInfo({
+    this.links = const [],
+    this.support = const SupportContact(),
+  });
+
+  final List<SocialLink> links;
+  final SupportContact support;
+}
+
+class LauncherContent {
+  const LauncherContent({
+    this.banners = const [],
+    this.newsCategories = const [],
+    this.bannerLoop = false,
+    this.bannerInterval = const Duration(seconds: 5),
+  });
+
+  final List<BannerItem> banners;
+  final List<NewsCategory> newsCategories;
+  final bool bannerLoop;
+  final Duration bannerInterval;
+}
+
+class LauncherNotice {
+  const LauncherNotice({
+    this.open = false,
+    this.content = '',
+    this.exitLauncherOpen = false,
+  });
+
+  final bool open;
+  final String content;
+  final bool exitLauncherOpen;
+
+  bool get shouldShow => open && content.isNotEmpty;
+}
+
+class LauncherUpdateInfo {
+  const LauncherUpdateInfo({
+    this.state = LauncherUpdateState.idle,
+    this.version = '',
+    this.progress = 0,
+    this.downloadedSize = '',
+    this.totalSize = '',
+  });
+
+  final LauncherUpdateState state;
+  final String version;
+  final int progress;
+  final String downloadedSize;
+  final String totalSize;
+
+  LauncherUpdateInfo copyWith({
+    LauncherUpdateState? state,
+    String? version,
+    int? progress,
+    String? downloadedSize,
+    String? totalSize,
+  }) {
+    return LauncherUpdateInfo(
+      state: state ?? this.state,
+      version: version ?? this.version,
+      progress: progress ?? this.progress,
+      downloadedSize: downloadedSize ?? this.downloadedSize,
+      totalSize: totalSize ?? this.totalSize,
+    );
+  }
+}
+
+LauncherContent parseLauncherContent(Map<String, dynamic>? data) {
+  if (data == null) return const LauncherContent();
+  final intervalSeconds = (data['time_interval'] as num?)?.toInt() ?? 5;
+  return LauncherContent(
+    banners: parseBannerItems(data),
+    newsCategories: parseNewsCategories(data),
+    bannerLoop: data['banner_loop'] == true,
+    bannerInterval: Duration(
+      seconds: intervalSeconds <= 0 ? 5 : intervalSeconds,
+    ),
+  );
+}
+
 List<BannerItem> parseBannerItems(Map<String, dynamic>? data) {
-  if (data == null || data['operations_resource_open'] == false) return const [];
+  if (data == null || data['operations_resource_open'] == false) {
+    return const [];
+  }
   final list = data['operations_banner_list'];
   if (list is! List) return const [];
   return list
@@ -128,33 +297,63 @@ List<NewsCategory> parseNewsCategories(Map<String, dynamic>? data) {
 }
 
 List<SocialLink> parseSocialLinks(Map<String, dynamic>? data) {
+  return parseMediaInfo(data).links;
+}
+
+MediaInfo parseMediaInfo(Map<String, dynamic>? data) {
   if (data == null || data['social_media_resource_open'] == false) {
-    return const [];
+    return MediaInfo(support: _parseSupportContact(data));
   }
   final list = data['social_media_resource_list'];
-  if (list is! List) return const [];
-  return list
-      .whereType<Map>()
-      .map(
-        (item) => SocialLink(
-          channel: item['social_media_channel']?.toString() ?? '',
-          url: item['jump_url']?.toString() ?? '',
-          qrUrl: item['qr_img']?.toString() ?? '',
-        ),
-      )
-      .where((item) => item.channel.isNotEmpty && item.url.isNotEmpty)
-      .toList();
+  final links = list is List
+      ? list
+            .whereType<Map>()
+            .map(
+              (item) => SocialLink(
+                channel: item['social_media_channel']?.toString() ?? '',
+                url: item['jump_url']?.toString() ?? '',
+                qrUrl: item['qr_img']?.toString() ?? '',
+              ),
+            )
+            .where(
+              (item) =>
+                  item.channel.isNotEmpty &&
+                  (item.url.isNotEmpty || item.qrUrl.isNotEmpty),
+            )
+            .toList()
+      : <SocialLink>[];
+  return MediaInfo(links: links, support: _parseSupportContact(data));
 }
 
 String _formatNewsDate(dynamic value) {
   if (value == null) return '';
   final text = value.toString();
   final millis = int.tryParse(text);
-  final date = millis == null ? DateTime.tryParse(text) : DateTime.fromMillisecondsSinceEpoch(millis);
+  final date = millis == null
+      ? DateTime.tryParse(text)
+      : DateTime.fromMillisecondsSinceEpoch(millis);
   if (date == null) return text;
   final month = date.month.toString().padLeft(2, '0');
   final day = date.day.toString().padLeft(2, '0');
   return '${date.year}/$month/$day';
+}
+
+SupportContact _parseSupportContact(Map<String, dynamic>? data) {
+  if (data == null || data['contact_customer_complaint'] != true) {
+    return const SupportContact();
+  }
+  final type = (data['contact_customer_complaint_type'] as num?)?.toInt();
+  final webUrl = type == 0
+      ? data['web_customer_complaint_url']?.toString() ?? ''
+      : '';
+  final mailUrl = type == 2
+      ? data['mail_customer_complaint_url']?.toString() ?? ''
+      : '';
+  return SupportContact(
+    enabled: webUrl.isNotEmpty || mailUrl.isNotEmpty || type == 1,
+    webUrl: webUrl,
+    mailUrl: mailUrl,
+  );
 }
 
 class ProxyInfo {
@@ -342,9 +541,7 @@ class ClientInfo {
   const ClientInfo({
     this.backgroundImageUrl = '',
     this.backgroundImageCrc = '',
-    this.noticeOpen = false,
-    this.noticeContent = '',
-    this.exitLauncherOpen = false,
+    this.notice = const LauncherNotice(),
     this.configOpen = false,
     this.copyright = '',
     this.privacyPolicy = '',
@@ -353,9 +550,7 @@ class ClientInfo {
 
   final String backgroundImageUrl;
   final String backgroundImageCrc;
-  final bool noticeOpen;
-  final String noticeContent;
-  final bool exitLauncherOpen;
+  final LauncherNotice notice;
   final bool configOpen;
   final String copyright;
   final String privacyPolicy;
@@ -366,9 +561,11 @@ class ClientInfo {
       backgroundImageUrl: json['launcher_background_img']?.toString() ?? '',
       backgroundImageCrc:
           json['launcher_background_img_crc64']?.toString() ?? '',
-      noticeOpen: json['notice_pop_open'] == true,
-      noticeContent: json['notice_content']?.toString() ?? '',
-      exitLauncherOpen: json['exit_launcher_open'] == true,
+      notice: LauncherNotice(
+        open: json['notice_pop_open'] == true,
+        content: json['notice_content']?.toString() ?? '',
+        exitLauncherOpen: json['exit_launcher_open'] == true,
+      ),
       configOpen: json['config_open'] == true,
       copyright: json['copyright_information']?.toString() ?? '',
       privacyPolicy: json['privacy_policy']?.toString() ?? '',

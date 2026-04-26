@@ -1,10 +1,12 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'src/controller/launcher_controller.dart';
 import 'src/services/download_service.dart';
 import 'src/services/game_service.dart';
 import 'src/services/launcher_api.dart';
+import 'src/services/log_service.dart';
 import 'src/services/manifest_service.dart';
 import 'src/services/proxy_service.dart';
 import 'src/services/settings_store.dart';
@@ -15,6 +17,16 @@ import 'src/ui/launcher_app.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  final logger = await LogService.create();
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    logger.error('flutter', details.exception, details.stack);
+  };
+  PlatformDispatcher.instance.onError = (error, stackTrace) {
+    logger.error('platform', error, stackTrace);
+    return true;
+  };
+
   final settings = await SettingsStore.create();
   final proxyService = ProxyService();
   final api = LauncherApi(proxyService);
@@ -23,6 +35,7 @@ Future<void> main() async {
   final downloadService = DownloadService(
     api: api,
     manifestService: manifestService,
+    logger: logger,
   );
   final updateService = UpdateService();
   await updateService.configure();
@@ -34,15 +47,21 @@ Future<void> main() async {
     gameService: gameService,
     downloadService: downloadService,
     updateService: updateService,
+    logger: logger,
   );
 
   late final WindowService windowService;
   windowService = WindowService(
     onShow: () => windowService.show(),
-    onExit: () => windowManager.close(),
+    onExit: () async {
+      if (controller.task.active) {
+        await controller.pauseDownload();
+      }
+      await windowService.destroy();
+    },
   );
   await windowService.initialize();
 
-  runApp(LauncherApp(controller: controller));
+  runApp(LauncherApp(controller: controller, onExit: windowService.destroy));
   await controller.initialize();
 }
