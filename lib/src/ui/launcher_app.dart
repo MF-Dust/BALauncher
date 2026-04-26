@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../constants.dart';
@@ -535,6 +536,7 @@ class _MenuView extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 InkWell(
+                  mouseCursor: SystemMouseCursors.click,
                   onTap: () => controller.chooseInstallPath(),
                   child: Container(
                     height: 40,
@@ -868,6 +870,7 @@ class _NewsPanel extends StatelessWidget {
                 final category = categories[index];
                 final isSelected = category.label == selectedLabel;
                 return InkWell(
+                  mouseCursor: SystemMouseCursors.click,
                   onTap: () => controller.selectNewsCategory(category.label),
                   child: Container(
                     alignment: Alignment.center,
@@ -904,8 +907,14 @@ class _NewsPanel extends StatelessWidget {
                           children: [
                             Expanded(
                               child: InkWell(
-                                onTap: () =>
-                                    controller.openExternalUrl(item.linkUrl),
+                                mouseCursor: item.linkUrl.isEmpty
+                                    ? SystemMouseCursors.basic
+                                    : SystemMouseCursors.click,
+                                onTap: item.linkUrl.isEmpty
+                                    ? null
+                                    : () => controller.openExternalUrl(
+                                        item.linkUrl,
+                                      ),
                                 child: Text(
                                   item.title,
                                   maxLines: 1,
@@ -1034,8 +1043,14 @@ class _BannerCarouselState extends State<_BannerCarousel> {
                     itemBuilder: (context, index) {
                       final banner = banners[index];
                       return InkWell(
-                        onTap: () =>
-                            widget.controller.openExternalUrl(banner.linkUrl),
+                        mouseCursor: banner.linkUrl.isEmpty
+                            ? SystemMouseCursors.basic
+                            : SystemMouseCursors.click,
+                        onTap: banner.linkUrl.isEmpty
+                            ? null
+                            : () => widget.controller.openExternalUrl(
+                                banner.linkUrl,
+                              ),
                         child: Image.network(
                           banner.imageUrl,
                           fit: BoxFit.cover,
@@ -1078,6 +1093,7 @@ class _BannerNavButton extends StatelessWidget {
       top: 0,
       bottom: 0,
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: onTap,
         child: Container(
           width: 80,
@@ -1155,13 +1171,21 @@ class _SocialIconButtonState extends State<_SocialIconButton> {
   @override
   Widget build(BuildContext context) {
     final hasQr = widget.item.qrUrl.isNotEmpty;
+    final iconAsset = _getIconAsset(widget.item.channel);
     return MouseRegion(
+      cursor: widget.item.url.isNotEmpty || hasQr
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _isHover = true),
       onExit: (_) => setState(() => _isHover = false),
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           InkWell(
+            key: ValueKey('social-icon-${widget.item.channel}'),
+            mouseCursor: widget.item.url.isNotEmpty || hasQr
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
             onTap: widget.item.url.isEmpty ? null : widget.onTap,
             child: Container(
               width: 40,
@@ -1174,11 +1198,13 @@ class _SocialIconButtonState extends State<_SocialIconButton> {
                       : const Color(0x99dec774),
                 ),
               ),
-              child: Icon(
-                _getIcon(widget.item.channel),
-                color: Colors.white,
-                size: 22,
-              ),
+              child: iconAsset == null
+                  ? Icon(
+                      _getFallbackIcon(widget.item.channel),
+                      color: Colors.white,
+                      size: 22,
+                    )
+                  : SvgPicture.asset(iconAsset, width: 34, height: 34),
             ),
           ),
           if (_isHover && hasQr)
@@ -1214,10 +1240,20 @@ class _SocialIconButtonState extends State<_SocialIconButton> {
     );
   }
 
-  IconData _getIcon(String channel) {
+  String? _getIconAsset(String channel) {
     final lower = channel.toLowerCase();
-    if (lower.contains('youtube')) return Icons.play_arrow;
-    if (lower == 'x' || lower.contains('twitter')) return Icons.close;
+    if (lower.contains('youtube')) return mediaYoutubeAsset;
+    if (lower == 'x' || lower.contains('twitter')) return mediaXAsset;
+    if (lower.contains('support') ||
+        lower.contains('contact') ||
+        lower.contains('客服')) {
+      return mediaReportAsset;
+    }
+    return null;
+  }
+
+  IconData _getFallbackIcon(String channel) {
+    final lower = channel.toLowerCase();
     if (lower.contains('cafe')) return Icons.local_cafe;
     if (lower.contains('discord') || lower.contains('reddit')) {
       return Icons.forum;
@@ -1386,6 +1422,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             children: [
                               Expanded(
                                 child: InkWell(
+                                  mouseCursor: controller.hasGame
+                                      ? SystemMouseCursors.basic
+                                      : SystemMouseCursors.click,
                                   onTap: controller.hasGame
                                       ? null
                                       : () => controller.chooseInstallPath(
@@ -1792,6 +1831,7 @@ class _HeaderButtonState extends State<_HeaderButton> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHover = true),
       onExit: (_) => setState(() => _isHover = false),
       child: GestureDetector(
@@ -1830,9 +1870,11 @@ class _ActionIconState extends State<_ActionIcon> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHover = true),
       onExit: (_) => setState(() => _isHover = false),
       child: InkWell(
+        mouseCursor: SystemMouseCursors.click,
         onTap: widget.onTap,
         child: Container(
           width: 28,
@@ -1862,6 +1904,7 @@ class _ImageButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => onHover(true),
       onExit: (_) => onHover(false),
       child: GestureDetector(
@@ -1902,6 +1945,7 @@ class _YellowButtonState extends State<_YellowButton> {
         ? _yellowHover
         : _yellow;
     return MouseRegion(
+      cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() {
         _hover = false;
@@ -1945,6 +1989,7 @@ class _SecondaryButton extends StatelessWidget {
     return OutlinedButton(
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
+        enabledMouseCursor: SystemMouseCursors.click,
         minimumSize: const Size(88, 40),
         foregroundColor: Colors.black,
         side: const BorderSide(color: Colors.black),
@@ -1976,6 +2021,7 @@ class _LinkTextState extends State<_LinkText> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(

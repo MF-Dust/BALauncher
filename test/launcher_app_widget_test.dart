@@ -124,7 +124,9 @@ void main() {
 
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(location: Offset.zero);
-    await gesture.moveTo(tester.getCenter(find.byIcon(Icons.play_arrow)));
+    await gesture.moveTo(
+      tester.getCenter(find.byKey(const ValueKey('social-icon-YouTube'))),
+    );
     await tester.pump();
 
     expect(

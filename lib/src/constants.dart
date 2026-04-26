@@ -23,3 +23,6 @@ const siteButtonAsset = 'assets/btn_site-4c6ed9f1.png';
 const siteButtonHoverAsset = 'assets/btn_site_h-d7121448.png';
 const trayIconAsset = 'assets/build.ico';
 const notificationAsset = 'assets/notification-8be8201c.png';
+const mediaXAsset = 'assets/media_x.svg';
+const mediaYoutubeAsset = 'assets/media_youtube.svg';
+const mediaReportAsset = 'assets/media_report.svg';
