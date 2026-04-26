@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -164,38 +166,38 @@ class _Header extends StatelessWidget {
       behavior: HitTestBehavior.translucent,
       onPanStart: (_) => windowManager.startDragging(),
       child: SizedBox(
-        height: 58,
+        height: 56,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
+          padding: const EdgeInsets.only(right: 16),
           child: Row(
             children: [
-              const Text(
-                'ブルアカ',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  shadows: [Shadow(color: Colors.black45, blurRadius: 6)],
-                ),
-              ),
               const Spacer(),
-              IconButton(
-                tooltip: 'Settings',
-                color: Colors.white,
-                onPressed: () => _showSettings(context, controller),
-                icon: const Icon(Icons.settings),
-              ),
-              IconButton(
-                tooltip: 'Minimize',
-                color: Colors.white,
-                onPressed: windowManager.minimize,
-                icon: const Icon(Icons.remove),
-              ),
-              IconButton(
-                tooltip: 'Close',
-                color: Colors.white,
-                onPressed: windowManager.close,
-                icon: const Icon(Icons.close),
+              Container(
+                height: 24,
+                margin: const EdgeInsets.symmetric(vertical: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0x75000000), // rgba(0, 0, 0, 0.46)
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _HeaderButton(
+                      icon: Icons.settings,
+                      onPressed: () => _showSettings(context, controller),
+                    ),
+                    _HeaderButton(
+                      icon: Icons.remove,
+                      onPressed: windowManager.minimize,
+                    ),
+                    _HeaderButton(
+                      icon: Icons.close,
+                      onPressed: windowManager.close,
+                      isClose: true,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -224,13 +226,25 @@ class _Content extends StatelessWidget {
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        Align(
-          alignment: Alignment.topLeft,
-          child: _NewsPanel(controller: controller),
+        Positioned(
+          left: 10,
+          top: 92,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _BannerCarousel(controller: controller),
+              const SizedBox(height: 12),
+              _NewsPanel(controller: controller),
+            ],
+          ),
         ),
         Align(
-          alignment: Alignment.centerRight,
-          child: _SocialPanel(controller: controller),
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 6, right: 6),
+            child: _SocialPanel(controller: controller),
+          ),
         ),
         Align(
           alignment: Alignment.bottomCenter,
@@ -268,8 +282,13 @@ class _MenuView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Panel(
-      width: 1060,
+    return Container(
+      width: double.infinity,
+      height: 132,
+      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -277,60 +296,95 @@ class _MenuView extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Need ${controller.gameSize}    Available ${controller.freeSpace}',
-                  style: const TextStyle(
-                    color: Color(0xff53637a),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                InkWell(
-                  onTap: () => controller.chooseInstallPath(),
-                  child: Container(
-                    height: 58,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    decoration: BoxDecoration(
-                      color: const Color(0xffedf3fb),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xffc8d7ea)),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Need ${controller.gameSize}    Available ${controller.freeSpace}',
+                      style: const TextStyle(
+                        color: Color(0xff7f7f7f),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                      ),
                     ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.folder, color: Color(0xff2379c8)),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            controller.gamePath,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14),
+                    InkWell(
+                      onTap: controller.selectInstalledGame,
+                      child: const Text(
+                        'Select installed game',
+                        style: TextStyle(
+                          color: Color(0xff7f7f7f),
+                          fontSize: 14,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xfff7f8fa),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 16),
+                      const Text(
+                        'Choose Path',
+                        style: TextStyle(
+                          color: Color(0xff313233),
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          controller.gamePath,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xff7f7f7f),
+                            fontSize: 14,
                           ),
                         ),
-                        const Text('Change'),
-                      ],
-                    ),
+                      ),
+                      TextButton(
+                        onPressed: () => controller.chooseInstallPath(),
+                        child: const Text(
+                          'Change',
+                          style: TextStyle(
+                            color: Color(0xff313233),
+                            fontWeight: FontWeight.w500,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextButton.icon(
-                  onPressed: controller.selectInstalledGame,
-                  icon: const Icon(Icons.search),
-                  label: const Text('Select installed game'),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 28),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              fixedSize: const Size(210, 56),
-              backgroundColor: const Color(0xffffc857),
-              foregroundColor: const Color(0xff463200),
+          const SizedBox(width: 25),
+          SizedBox(
+            width: 150,
+            height: 68,
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xffffdd1f),
+                foregroundColor: Colors.black,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+              onPressed: () => controller.startDownload(repair: false),
+              child: const Text('Install'),
             ),
-            onPressed: () => controller.startDownload(repair: false),
-            icon: const Icon(Icons.download),
-            label: const Text('Install'),
           ),
         ],
       ),
@@ -354,30 +408,50 @@ class _ControlViewState extends State<_ControlView> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    return SizedBox(
-      width: 330,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    return Container(
+      width: double.infinity,
+      height: 165,
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.transparent,
+            Color(0x74000000), // rgba(0, 0, 0, 0.455)
+            Color(0xA8000000), // rgba(0, 0, 0, 0.66)
+          ],
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(24, 29, 24, 32),
+      child: Stack(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.9),
-              borderRadius: BorderRadius.circular(6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              _ImageButton(
+                asset: _siteHover ? siteButtonHoverAsset : siteButtonAsset,
+                onHover: (value) => setState(() => _siteHover = value),
+                onTap: controller.openOfficialWebsite,
+              ),
+              const SizedBox(width: 20),
+              _ImageButton(
+                asset: _startHover ? startButtonHoverAsset : startButtonAsset,
+                onHover: (value) => setState(() => _startHover = value),
+                onTap: controller.startGame,
+              ),
+            ],
+          ),
+          Positioned(
+            right: 16,
+            bottom: 0,
+            child: Text(
+              'Version ${controller.gameVersion}',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.5),
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+              ),
             ),
-            child: Text('Version ${controller.gameVersion}'),
-          ),
-          const SizedBox(height: 14),
-          _ImageButton(
-            asset: _siteHover ? siteButtonHoverAsset : siteButtonAsset,
-            onHover: (value) => setState(() => _siteHover = value),
-            onTap: controller.openOfficialWebsite,
-          ),
-          const SizedBox(height: 12),
-          _ImageButton(
-            asset: _startHover ? startButtonHoverAsset : startButtonAsset,
-            onHover: (value) => setState(() => _startHover = value),
-            onTap: controller.startGame,
           ),
         ],
       ),
@@ -393,41 +467,65 @@ class _DownloadView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = controller.downloadProgress;
-    return _Panel(
-      width: 900,
-      child: Row(
+    return Container(
+      width: double.infinity,
+      height: 132,
+      padding: const EdgeInsets.fromLTRB(40, 24, 40, 20),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Downloading game resources ${progress.progress}% (${progress.downloadedSize}/${progress.totalSize})',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 14),
-                LinearProgressIndicator(value: progress.progress / 100),
-                const SizedBox(height: 10),
-                Text(
-                  'Speed ${progress.speed}    Remaining ${progress.remaining}    Version ${controller.gameVersion}',
-                ),
-              ],
+          Text(
+            'Downloading game resources ${progress.progress}% (${progress.downloadedSize}/${progress.totalSize})',
+            style: const TextStyle(
+              color: Color(0xff313233),
+              fontSize: 16,
+              fontWeight: FontWeight.w400,
             ),
           ),
-          const SizedBox(width: 24),
-          IconButton.filled(
-            tooltip: controller.task.state == DownloadState.paused
-                ? 'Resume'
-                : 'Pause',
-            onPressed: controller.task.state == DownloadState.paused
-                ? controller.resumeDownload
-                : controller.pauseDownload,
-            icon: Icon(
-              controller.task.state == DownloadState.paused
-                  ? Icons.play_arrow
-                  : Icons.pause,
-            ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    _ProgressBar(progress: progress.progress.toDouble()),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Speed ${progress.speed}    Remaining ${progress.remaining}',
+                          style: const TextStyle(
+                            color: Color(0xff7f7f7f),
+                            fontSize: 14,
+                          ),
+                        ),
+                        Text(
+                          'Version ${controller.gameVersion}',
+                          style: const TextStyle(
+                            color: Color(0xff7f7f7f),
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              _ActionIcon(
+                onTap: controller.task.state == DownloadState.paused
+                    ? controller.resumeDownload
+                    : controller.pauseDownload,
+                icon: controller.task.state == DownloadState.paused
+                    ? Icons.play_arrow
+                    : Icons.pause,
+              ),
+            ],
           ),
         ],
       ),
@@ -443,35 +541,67 @@ class _ProgressView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = controller.installProgress;
-    return _Panel(
-      width: 900,
-      child: Row(
+    return Container(
+      width: double.infinity,
+      height: 132,
+      padding: const EdgeInsets.fromLTRB(40, 24, 40, 20),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${_stageLabel(progress.stage)} ${progress.progress < 0 ? '' : '(${progress.progress.toStringAsFixed(1)}%)'}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 14),
-                LinearProgressIndicator(
-                  value: progress.progress < 0
-                      ? null
-                      : progress.progress.clamp(0, 100) / 100,
-                ),
-                const SizedBox(height: 10),
-                Text('Version ${controller.gameVersion}'),
-              ],
+          Text(
+            '${_stageLabel(progress.stage)} ${progress.progress < 0 ? '' : '(${progress.progress.toStringAsFixed(1)}%)'}',
+            style: const TextStyle(
+              color: Color(0xff313233),
+              fontSize: 16,
+              fontWeight: FontWeight.w400,
             ),
           ),
-          const SizedBox(width: 24),
-          const SizedBox(
-            width: 34,
-            height: 34,
-            child: CircularProgressIndicator(strokeWidth: 3),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    _ProgressBar(progress: progress.progress.clamp(0, 100)),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          progress.speed.isNotEmpty
+                              ? 'Extract Speed ${progress.speed}    Remaining ${progress.remaining}'
+                              : '',
+                          style: const TextStyle(
+                            color: Color(0xff7f7f7f),
+                            fontSize: 14,
+                          ),
+                        ),
+                        Text(
+                          'Version ${controller.gameVersion}',
+                          style: const TextStyle(
+                            color: Color(0xff7f7f7f),
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              const SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Color(0xffa5a8b3),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -500,72 +630,209 @@ class _NewsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 360,
-      child: FutureBuilder<Map<String, dynamic>>(
-        future: controller.fetchBannerAndNews(),
-        builder: (context, snapshot) {
-          final news = _extractNews(snapshot.data);
-          if (news.isEmpty) return const SizedBox.shrink();
-          return _Panel(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'News',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 8),
-                for (final item in news.take(4))
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
+    if (controller.newsCategories.isEmpty) return const SizedBox.shrink();
+
+    final categories = controller.newsCategories;
+    final selectedLabel = controller.selectedNewsCategory;
+    final selectedCategory = categories.firstWhere(
+      (c) => c.label == selectedLabel,
+      orElse: () => categories.first,
+    );
+
+    return Container(
+      width: 460,
+      height: 144,
+      decoration: BoxDecoration(
+        color: const Color(0x80000000), // rgba(0, 0, 0, 0.5)
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Column(
+        children: [
+          Container(
+            height: 36,
+            padding: const EdgeInsets.all(4),
+            decoration: const BoxDecoration(
+              color: Color(0x66000000), // rgba(0, 0, 0, 0.4)
+              borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
+            ),
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: categories.length,
+              itemBuilder: (context, index) {
+                final category = categories[index];
+                final isSelected = category.label == selectedLabel;
+                return InkWell(
+                  onTap: () => controller.selectNewsCategory(category.label),
+                  child: Container(
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    decoration: BoxDecoration(
+                      color: isSelected ? const Color(0xffffdd1f) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                     child: Text(
-                      item,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      category.label,
+                      style: TextStyle(
+                        color: isSelected ? Colors.black : Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final item in selectedCategory.items)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => controller.openExternalUrl(item.linkUrl),
+                                child: Text(
+                                  item.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 20),
+                            Text(
+                              item.date,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.6),
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BannerCarousel extends StatefulWidget {
+  const _BannerCarousel({required this.controller});
+
+  final LauncherController controller;
+
+  @override
+  State<_BannerCarousel> createState() => _BannerCarouselState();
+}
+
+class _BannerCarouselState extends State<_BannerCarousel> {
+  late final PageController _pageController;
+  Timer? _timer;
+  int _currentPage = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    _startTimer();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 5), (timer) {
+      if (widget.controller.banners.isEmpty) return;
+      final next = (_currentPage + 1) % widget.controller.banners.length;
+      _pageController.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 500),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final banners = widget.controller.banners;
+    if (banners.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      width: 460,
+      height: 220,
+      decoration: BoxDecoration(
+        color: const Color(0xffd8d8d8),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: const Color(0x99ffdd1f)),
+      ),
+      child: Stack(
+        children: [
+          PageView.builder(
+            controller: _pageController,
+            onPageChanged: (page) => setState(() => _currentPage = page),
+            itemCount: banners.length,
+            itemBuilder: (context, index) {
+              final banner = banners[index];
+              return InkWell(
+                onTap: () => widget.controller.openExternalUrl(banner.linkUrl),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: Image.network(
+                    banner.imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) => const Center(
+                      child: Icon(Icons.broken_image, color: Colors.grey),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          Positioned(
+            bottom: 8,
+            left: 0,
+            right: 0,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (int i = 0; i < banners.length; i++)
+                  Container(
+                    width: 8,
+                    height: 8,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _currentPage == i
+                          ? const Color(0xffffdd1f)
+                          : Colors.white.withValues(alpha: 0.5),
                     ),
                   ),
               ],
             ),
-          );
-        },
+          ),
+        ],
       ),
     );
-  }
-
-  List<String> _extractNews(Map<String, dynamic>? data) {
-    if (data == null) return const [];
-    final newsList = data['news_list'];
-    if (newsList is Map && newsList['data'] is Map) {
-      final groups = (newsList['data'] as Map)['news'];
-      if (groups is List) {
-        return groups
-            .expand(
-              (group) => (group is Map
-                  ? group['rows'] as List<dynamic>? ?? const []
-                  : const []),
-            )
-            .whereType<Map>()
-            .map((item) => item['title']?.toString() ?? '')
-            .where((title) => title.isNotEmpty)
-            .toList();
-      }
-    }
-    final notices = data['notice_list'];
-    if (notices is List) {
-      return notices
-          .expand(
-            (group) => group is Map
-                ? group['notice_detail_list'] as List<dynamic>? ?? const []
-                : const [],
-          )
-          .whereType<Map>()
-          .map((item) => item['notice_title']?.toString() ?? '')
-          .where((title) => title.isNotEmpty)
-          .toList();
-    }
-    return const [];
   }
 }
 
@@ -576,35 +843,69 @@ class _SocialPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 52,
-      child: FutureBuilder<Map<String, dynamic>>(
-        future: controller.fetchMedia(),
-        builder: (context, snapshot) {
-          final list = snapshot.data?['social_media_resource_list'];
-          if (list is! List || list.isEmpty) return const SizedBox.shrink();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final item in list.take(5).whereType<Map>())
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: IconButton.filledTonal(
-                    tooltip: item['social_media_channel']?.toString(),
-                    onPressed: () {
-                      final url = item['jump_url']?.toString();
-                      if (url != null && url.isNotEmpty) {
-                        controller.openExternalUrl(url);
-                      }
-                    },
-                    icon: const Icon(Icons.public, size: 20),
-                  ),
-                ),
-            ],
-          );
-        },
+    if (controller.socialLinks.isEmpty) return const SizedBox.shrink();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final item in controller.socialLinks.take(5))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: _SocialIconButton(
+              onTap: () => controller.openExternalUrl(item.url),
+              channel: item.channel,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SocialIconButton extends StatefulWidget {
+  const _SocialIconButton({required this.onTap, required this.channel});
+
+  final VoidCallback onTap;
+  final String channel;
+
+  @override
+  State<_SocialIconButton> createState() => _SocialIconButtonState();
+}
+
+class _SocialIconButtonState extends State<_SocialIconButton> {
+  bool _isHover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHover = true),
+      onExit: (_) => setState(() => _isHover = false),
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: _isHover
+                  ? const Color(0xffdec774)
+                  : const Color(0x99dec774),
+              width: 1,
+            ),
+          ),
+          child: Icon(
+            _getIcon(widget.channel),
+            color: Colors.white,
+            size: 24,
+          ),
+        ),
       ),
     );
+  }
+
+  IconData _getIcon(String channel) {
+    if (channel.contains('Twitter') || channel.contains('X')) return Icons.close;
+    if (channel.contains('YouTube')) return Icons.play_arrow;
+    return Icons.headset;
   }
 }
 
@@ -722,30 +1023,120 @@ class _SettingsDialog extends StatelessWidget {
   }
 }
 
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child, this.width});
 
-  final Widget child;
-  final double? width;
+
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({required this.progress});
+
+  final double progress;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: width,
-      padding: const EdgeInsets.all(20),
+      width: double.infinity,
+      height: 8,
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.92),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black26,
-            blurRadius: 18,
-            offset: Offset(0, 8),
-          ),
-        ],
+        color: const Color(0xffebedf1),
+        borderRadius: BorderRadius.circular(4),
       ),
-      child: child,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              width: (MediaQuery.of(context).size.width - 124) * (progress / 100),
+              height: 8,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xffffdd1f), Color(0xffffea7a)],
+                ),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            );
+          },
+        ),
+    );
+  }
+}
+
+class _HeaderButton extends StatefulWidget {
+  const _HeaderButton({
+    required this.icon,
+    required this.onPressed,
+    this.isClose = false,
+  });
+
+  final IconData icon;
+  final VoidCallback onPressed;
+  final bool isClose;
+
+  @override
+  State<_HeaderButton> createState() => _HeaderButtonState();
+}
+
+class _HeaderButtonState extends State<_HeaderButton> {
+  bool _isHover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHover = true),
+      onExit: (_) => setState(() => _isHover = false),
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: _isHover
+                ? (widget.isClose ? const Color(0xffe84a4a) : const Color(0x75000000))
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(
+            widget.icon,
+            color: Colors.white,
+            size: 16,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionIcon extends StatefulWidget {
+  const _ActionIcon({required this.onTap, required this.icon});
+
+  final VoidCallback onTap;
+  final IconData icon;
+
+  @override
+  State<_ActionIcon> createState() => _ActionIconState();
+}
+
+class _ActionIconState extends State<_ActionIcon> {
+  bool _isHover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHover = true),
+      onExit: (_) => setState(() => _isHover = false),
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _isHover ? const Color(0xffdfe1e7) : const Color(0xffebedf1),
+          ),
+          child: Icon(
+            widget.icon,
+            color: const Color(0xffa5a8b3),
+            size: 18,
+          ),
+        ),
+      ),
     );
   }
 }

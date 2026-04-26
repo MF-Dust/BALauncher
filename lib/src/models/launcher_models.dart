@@ -16,6 +16,147 @@ enum ProgressStage {
   error,
 }
 
+class BannerItem {
+  const BannerItem({this.title = '', required this.imageUrl, this.linkUrl = ''});
+
+  final String title;
+  final String imageUrl;
+  final String linkUrl;
+}
+
+class NewsItem {
+  const NewsItem({
+    required this.title,
+    this.date = '',
+    this.linkUrl = '',
+  });
+
+  final String title;
+  final String date;
+  final String linkUrl;
+}
+
+class NewsCategory {
+  const NewsCategory({required this.label, required this.items});
+
+  final String label;
+  final List<NewsItem> items;
+}
+
+class SocialLink {
+  const SocialLink({required this.channel, required this.url, this.qrUrl = ''});
+
+  final String channel;
+  final String url;
+  final String qrUrl;
+}
+
+List<BannerItem> parseBannerItems(Map<String, dynamic>? data) {
+  if (data == null || data['operations_resource_open'] == false) return const [];
+  final list = data['operations_banner_list'];
+  if (list is! List) return const [];
+  return list
+      .whereType<Map>()
+      .map(
+        (item) => BannerItem(
+          title: item['banner_title']?.toString() ?? '',
+          imageUrl: item['banner_img']?.toString() ?? '',
+          linkUrl: item['jump_url']?.toString() ?? '',
+        ),
+      )
+      .where((item) => item.imageUrl.isNotEmpty)
+      .toList();
+}
+
+List<NewsCategory> parseNewsCategories(Map<String, dynamic>? data) {
+  if (data == null) return const [];
+  final result = <NewsCategory>[];
+  final newsList = data['news_list'];
+  if (newsList is Map && newsList['data'] is Map) {
+    final groups = (newsList['data'] as Map)['news'];
+    if (groups is List) {
+      for (final group in groups.whereType<Map>()) {
+        final label = group['typeLabel']?.toString() ?? '';
+        final rows = group['rows'];
+        final items = rows is List
+            ? rows
+                  .whereType<Map>()
+                  .map(
+                    (item) => NewsItem(
+                      title: item['title']?.toString() ?? '',
+                      date: _formatNewsDate(item['publishTime']),
+                      linkUrl: item['link']?.toString() ?? '',
+                    ),
+                  )
+                  .where((item) => item.title.isNotEmpty)
+                  .toList()
+            : <NewsItem>[];
+        if (label.isNotEmpty && items.isNotEmpty) {
+          result.add(NewsCategory(label: label, items: items));
+        }
+      }
+    }
+  }
+
+  final notices = data['notice_list'];
+  if (result.isEmpty && notices is List) {
+    for (final group in notices.whereType<Map>()) {
+      final label = group['notice_type']?.toString() ?? '';
+      final rows = group['notice_detail_list'];
+      final items = rows is List
+          ? rows
+                .whereType<Map>()
+                .map(
+                  (item) => NewsItem(
+                    title: item['notice_title']?.toString() ?? '',
+                    date: item['notice_time']?.toString() ?? '',
+                    linkUrl: item['jump_url']?.toString() ?? '',
+                  ),
+                )
+                .where((item) => item.title.isNotEmpty)
+                .toList()
+          : <NewsItem>[];
+      if (label.isNotEmpty && items.isNotEmpty) {
+        result.add(NewsCategory(label: label, items: items));
+      }
+    }
+  }
+
+  final allItems = result.expand((category) => category.items).toList();
+  if (allItems.isEmpty) return result;
+  return [NewsCategory(label: 'すべて', items: allItems), ...result];
+}
+
+List<SocialLink> parseSocialLinks(Map<String, dynamic>? data) {
+  if (data == null || data['social_media_resource_open'] == false) {
+    return const [];
+  }
+  final list = data['social_media_resource_list'];
+  if (list is! List) return const [];
+  return list
+      .whereType<Map>()
+      .map(
+        (item) => SocialLink(
+          channel: item['social_media_channel']?.toString() ?? '',
+          url: item['jump_url']?.toString() ?? '',
+          qrUrl: item['qr_img']?.toString() ?? '',
+        ),
+      )
+      .where((item) => item.channel.isNotEmpty && item.url.isNotEmpty)
+      .toList();
+}
+
+String _formatNewsDate(dynamic value) {
+  if (value == null) return '';
+  final text = value.toString();
+  final millis = int.tryParse(text);
+  final date = millis == null ? DateTime.tryParse(text) : DateTime.fromMillisecondsSinceEpoch(millis);
+  if (date == null) return text;
+  final month = date.month.toString().padLeft(2, '0');
+  final day = date.day.toString().padLeft(2, '0');
+  return '${date.year}/$month/$day';
+}
+
 class ProxyInfo {
   const ProxyInfo({this.url = '', this.noProxy = ''});
 

@@ -53,6 +53,10 @@ class LauncherController extends ChangeNotifier {
   String aboutCopyright = '';
   String aboutPrivacy = '';
   String aboutProtocol = '';
+  List<BannerItem> banners = const [];
+  List<NewsCategory> newsCategories = const [];
+  List<SocialLink> socialLinks = const [];
+  String selectedNewsCategory = '';
 
   bool get hasGame => gameVersion.isNotEmpty;
   bool get busy => initializing || task.active || view == LauncherView.progress;
@@ -76,6 +80,7 @@ class LauncherController extends ChangeNotifier {
       refreshFreeSpace(),
       _loadClientInfo(),
       _loadGameInfoAndState(),
+      _loadLauncherContent(),
     ]);
     if (task.version.isNotEmpty &&
         task.basis.isNotEmpty &&
@@ -85,6 +90,24 @@ class LauncherController extends ChangeNotifier {
     }
     initializing = false;
     notifyListeners();
+  }
+
+  Future<void> _loadLauncherContent() async {
+    try {
+      final data = await _api.requestBannerAndNews();
+      banners = parseBannerItems(data);
+      newsCategories = parseNewsCategories(data);
+      selectedNewsCategory = newsCategories.isEmpty ? '' : newsCategories.first.label;
+    } catch (_) {
+      banners = const [];
+      newsCategories = const [];
+      selectedNewsCategory = '';
+    }
+    try {
+      socialLinks = parseSocialLinks(await _api.requestMedia());
+    } catch (_) {
+      socialLinks = const [];
+    }
   }
 
   Future<void> _loadClientInfo() async {
@@ -342,10 +365,10 @@ class LauncherController extends ChangeNotifier {
 
   Future<void> openExternalUrl(String url) => _gameService.openExternalUrl(url);
 
-  Future<Map<String, dynamic>> fetchBannerAndNews() =>
-      _api.requestBannerAndNews();
-
-  Future<Map<String, dynamic>> fetchMedia() => _api.requestMedia();
+  void selectNewsCategory(String label) {
+    selectedNewsCategory = label;
+    notifyListeners();
+  }
 
   Future<void> checkLauncherUpdate() async {
     final checked = await _updateService.checkForUpdates();
