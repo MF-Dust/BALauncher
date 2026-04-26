@@ -123,7 +123,7 @@ List<NewsCategory> parseNewsCategories(Map<String, dynamic>? data) {
   }
 
   final allItems = result.expand((category) => category.items).toList();
-  if (allItems.isEmpty) return result;
+  if (allItems.isEmpty || result.any((c) => c.label == 'すべて')) return result;
   return [NewsCategory(label: 'すべて', items: allItems), ...result];
 }
 
