@@ -11,6 +11,7 @@ import 'package:balauncher/src/services/proton_service.dart';
 import 'package:balauncher/src/services/proxy_service.dart';
 import 'package:balauncher/src/services/settings_store.dart';
 import 'package:balauncher/src/services/update_service.dart';
+import 'package:balauncher/src/services/window_service.dart';
 import 'package:balauncher/src/ui/launcher_app.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -33,7 +34,7 @@ void main() {
       ..view = LauncherView.control;
 
     await tester.pumpWidget(
-      LauncherApp(controller: controller, onExit: () async {}),
+      LauncherApp(controller: controller, windowService: _FakeWindowService()),
     );
     await tester.tap(find.byIcon(Icons.settings));
     await tester.pumpAndSettle();
@@ -58,7 +59,7 @@ void main() {
     final controller = await _testController()
       ..initializing = false;
     await tester.pumpWidget(
-      LauncherApp(controller: controller, onExit: () async {}),
+      LauncherApp(controller: controller, windowService: _FakeWindowService()),
     );
 
     controller.dialogRequest = const LauncherDialogRequest(
@@ -94,7 +95,7 @@ void main() {
           ..view = LauncherView.menu;
 
     await tester.pumpWidget(
-      LauncherApp(controller: controller, onExit: () async {}),
+      LauncherApp(controller: controller, windowService: _FakeWindowService()),
     );
     await tester.tap(find.byIcon(Icons.settings));
     await tester.pumpAndSettle();
@@ -116,7 +117,7 @@ void main() {
       ];
 
     await tester.pumpWidget(
-      LauncherApp(controller: controller, onExit: () async {}),
+      LauncherApp(controller: controller, windowService: _FakeWindowService()),
     );
     await tester.pump();
 
@@ -146,7 +147,7 @@ void main() {
       ];
 
     await tester.pumpWidget(
-      LauncherApp(controller: controller, onExit: () async {}),
+      LauncherApp(controller: controller, windowService: _FakeWindowService()),
     );
     await tester.pump();
 
@@ -249,4 +250,8 @@ class _FakeProtonService extends ProtonService {
 class _FakeUpdateService extends UpdateService {
   @override
   Future<bool> checkForUpdates() async => false;
+}
+
+class _FakeWindowService extends WindowService {
+  _FakeWindowService() : super(onShow: () async {}, onExit: () async {});
 }

@@ -15,6 +15,7 @@ class SettingsStore {
   static const _protonSelectedKey = 'proton-selected';
   static const _protonLocalPathKey = 'proton-local-path';
   static const _protonPrefixPathKey = 'proton-prefix-path';
+  static const _reduceEffectsKey = 'reduce-effects';
   static const _imageCachePrefix = 'image-cache:';
 
   final SharedPreferences _prefs;
@@ -51,6 +52,9 @@ class SettingsStore {
 
   Future<void> setCdnSource(CdnSource value) =>
       _prefs.setString(_cdnSourceKey, value.name);
+
+  bool get reduceEffects => _prefs.getBool(_reduceEffectsKey) ?? false;
+  Future<void> setReduceEffects(bool value) => _prefs.setBool(_reduceEffectsKey, value);
 
   String get protonSelectedId => _prefs.getString(_protonSelectedKey) ?? '';
   Future<void> setProtonSelectedId(String value) =>

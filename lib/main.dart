@@ -65,6 +65,6 @@ Future<void> main() async {
   );
   await windowService.initialize();
 
-  runApp(LauncherApp(controller: controller, onExit: windowService.destroy));
+  runApp(LauncherApp(controller: controller, windowService: windowService));
   await controller.initialize();
 }

@@ -54,6 +54,7 @@ class LauncherController extends ChangeNotifier {
   LauncherErrorKind lastError = LauncherErrorKind.none;
   ProxyMode proxyMode = ProxyMode.direct;
   CdnSource cdnSource = CdnSource.localized;
+  bool reduceEffects = false;
   ProtonProvider protonProvider = ProtonProvider.dwproton;
   String clientVersion = '';
   String gameVersion = '';
@@ -106,6 +107,7 @@ class LauncherController extends ChangeNotifier {
     notifyListeners();
     proxyMode = _settings.proxyMode;
     cdnSource = _settings.cdnSource;
+    reduceEffects = _settings.reduceEffects;
     _api.setCdnSource(cdnSource);
     await _proxyService.setMode(proxyMode);
     await _gameService.recoverGamesFolder();
@@ -561,6 +563,12 @@ class LauncherController extends ChangeNotifier {
     cdnSource = source;
     await _settings.setCdnSource(source);
     _api.setCdnSource(source);
+    notifyListeners();
+  }
+
+  Future<void> setReduceEffects(bool value) async {
+    reduceEffects = value;
+    await _settings.setReduceEffects(value);
     notifyListeners();
   }
 
