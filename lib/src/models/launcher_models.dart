@@ -1,5 +1,7 @@
 enum ProxyMode { system, direct }
 
+enum CdnSource { original, localized }
+
 enum LauncherView { menu, download, progress, control }
 
 enum DownloadState { idle, loading, downloading, paused }

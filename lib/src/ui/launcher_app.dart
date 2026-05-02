@@ -1303,6 +1303,7 @@ class _SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<_SettingsDialog> {
   late var _closeChoice = widget.controller.closeChoice;
   late var _proxy = widget.controller.proxyMode;
+  late var _cdnSource = widget.controller.cdnSource;
   late var _protonProvider = widget.controller.protonProvider;
   String? _selectedProtonReleaseId;
 
@@ -1415,6 +1416,31 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             },
                           ),
                           bottom: '代理设置会在重新启动游戏客户端后生效。',
+                        ),
+                        _SettingsItem(
+                          icon: Icons.cloud_download,
+                          title: '资源来源',
+                          contentWidget: SegmentedButton<CdnSource>(
+                            showSelectedIcon: false,
+                            segments: const [
+                              ButtonSegment(
+                                value: CdnSource.original,
+                                label: Text('原版资源'),
+                              ),
+                              ButtonSegment(
+                                value: CdnSource.localized,
+                                label: Text('汉化资源'),
+                              ),
+                            ],
+                            selected: {_cdnSource},
+                            onSelectionChanged: controller.busy
+                                ? null
+                                : (value) {
+                                    setState(() => _cdnSource = value.single);
+                                    controller.setCdnSource(_cdnSource);
+                                  },
+                          ),
+                          bottom: '切换资源来源后，需要重新下载或修复游戏才能生效。',
                         ),
                         _SettingsItem(
                           icon: Icons.folder,

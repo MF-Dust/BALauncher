@@ -48,6 +48,7 @@ class LauncherApi {
 
   final ProxyService _proxyService;
   final Dio _dio;
+  CdnSource _cdnSource = CdnSource.localized;
 
   Future<GameInfo> requestGameInfo() async {
     final response = await _dio.get('/api/launcher/game/config');
@@ -112,6 +113,10 @@ class LauncherApi {
 
   Dio get downloadClient => _dio;
 
+  void setCdnSource(CdnSource source) {
+    _cdnSource = source;
+  }
+
   Map<String, dynamic> _payload(dynamic data) {
     if (data is Map) {
       final map = Map<String, dynamic>.from(data);
@@ -122,6 +127,10 @@ class LauncherApi {
     return <String, dynamic>{};
   }
 
-  String _replaceCdn(String value) =>
-      value.replaceAll(originalCdnHost, replacementCdnHost);
+  String _replaceCdn(String value) {
+    if (_cdnSource == CdnSource.original) {
+      return value;
+    }
+    return value.replaceAll(originalCdnHost, replacementCdnHost);
+  }
 }

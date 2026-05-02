@@ -53,6 +53,7 @@ class LauncherController extends ChangeNotifier {
   ProtonTask protonTask = const ProtonTask();
   LauncherErrorKind lastError = LauncherErrorKind.none;
   ProxyMode proxyMode = ProxyMode.direct;
+  CdnSource cdnSource = CdnSource.localized;
   ProtonProvider protonProvider = ProtonProvider.dwproton;
   String clientVersion = '';
   String gameVersion = '';
@@ -104,6 +105,8 @@ class LauncherController extends ChangeNotifier {
     initializing = true;
     notifyListeners();
     proxyMode = _settings.proxyMode;
+    cdnSource = _settings.cdnSource;
+    _api.setCdnSource(cdnSource);
     await _proxyService.setMode(proxyMode);
     await _gameService.recoverGamesFolder();
     final info = await PackageInfo.fromPlatform();
@@ -551,6 +554,13 @@ class LauncherController extends ChangeNotifier {
     proxyMode = mode;
     await _settings.setProxyMode(mode);
     await _proxyService.setMode(mode);
+    notifyListeners();
+  }
+
+  Future<void> setCdnSource(CdnSource source) async {
+    cdnSource = source;
+    await _settings.setCdnSource(source);
+    _api.setCdnSource(source);
     notifyListeners();
   }
 

@@ -11,6 +11,7 @@ class SettingsStore {
   static const _downloadTaskKey = 'download-task';
   static const _closeChoiceKey = 'close-choice';
   static const _proxyConfigKey = 'proxy-config';
+  static const _cdnSourceKey = 'cdn-source';
   static const _protonSelectedKey = 'proton-selected';
   static const _protonLocalPathKey = 'proton-local-path';
   static const _protonPrefixPathKey = 'proton-prefix-path';
@@ -39,6 +40,17 @@ class SettingsStore {
 
   Future<void> setProxyMode(ProxyMode mode) =>
       _prefs.setString(_proxyConfigKey, mode.name);
+
+  CdnSource get cdnSource {
+    final value = _prefs.getString(_cdnSourceKey) ?? 'localized';
+    return CdnSource.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => CdnSource.localized,
+    );
+  }
+
+  Future<void> setCdnSource(CdnSource value) =>
+      _prefs.setString(_cdnSourceKey, value.name);
 
   String get protonSelectedId => _prefs.getString(_protonSelectedKey) ?? '';
   Future<void> setProtonSelectedId(String value) =>
