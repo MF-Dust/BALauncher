@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../constants.dart';
 import '../controller/launcher_controller.dart';
@@ -112,13 +113,14 @@ class _Background extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bgUrl = controller.backgroundImage;
+    final bytes = controller.backgroundImageBytes;
     final fallbackAsset = controller.reduceEffects ? fallbackUpdateBackgroundAsset : backgroundAsset;
     return Positioned.fill(
-      child: bgUrl.isNotEmpty
-          ? Image.network(
-              bgUrl,
+      child: bytes != null && bytes.isNotEmpty
+          ? Image.memory(
+              bytes,
               fit: BoxFit.cover,
+              gaplessPlayback: true,
               errorBuilder: (context, error, stackTrace) => Image.asset(fallbackAsset, fit: BoxFit.cover),
             )
           : Image.asset(fallbackAsset, fit: BoxFit.cover),
@@ -136,8 +138,9 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onPanStart: (details) {
-        windowService.onTrayIconMouseDown(); // Use as dummy to trigger window move if needed, or use windowManager.startDragging()
+      onPanStart: (_) {
+        // Hidden title bar — let the user drag the window from the header strip.
+        windowManager.startDragging();
       },
       child: Container(
         height: 64,

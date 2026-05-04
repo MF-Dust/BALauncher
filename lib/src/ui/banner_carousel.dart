@@ -126,8 +126,10 @@ class _BannerCarouselState extends State<BannerCarousel> {
               ),
             ),
             if (banners.length > 1) ...[
-              _BannerNavButton(left: true, onTap: () => _go(-1), visible: _hover),
-              _BannerNavButton(left: false, onTap: () => _go(1), visible: _hover),
+              if (_hover) ...[
+                _BannerNavButton(left: true, onTap: () => _go(-1)),
+                _BannerNavButton(left: false, onTap: () => _go(1)),
+              ],
               Positioned(
                 bottom: 8,
                 left: 0,
@@ -167,11 +169,10 @@ class _BannerCarouselState extends State<BannerCarousel> {
 }
 
 class _BannerNavButton extends StatelessWidget {
-  const _BannerNavButton({required this.left, required this.onTap, required this.visible});
+  const _BannerNavButton({required this.left, required this.onTap});
 
   final bool left;
   final VoidCallback onTap;
-  final bool visible;
 
   @override
   Widget build(BuildContext context) {
@@ -180,30 +181,27 @@ class _BannerNavButton extends StatelessWidget {
       right: left ? null : 0,
       top: 0,
       bottom: 0,
-      child: IgnorePointer(
-        ignoring: !visible,
-        child: AnimatedOpacity(
-          opacity: visible ? 1.0 : 0.0,
-          duration: LauncherTheme.durationFast,
-          child: InkWell(
-            mouseCursor: SystemMouseCursors.click,
-            onTap: onTap,
-            child: Container(
-              width: 80,
-              alignment: left ? Alignment.centerLeft : Alignment.centerRight,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: left ? Alignment.centerLeft : Alignment.centerRight,
-                  end: left ? Alignment.centerRight : Alignment.centerLeft,
-                  colors: const [Color(0x80000000), Colors.transparent],
-                ),
+      child: AnimatedOpacity(
+        opacity: 1.0,
+        duration: LauncherTheme.durationFast,
+        child: InkWell(
+          mouseCursor: SystemMouseCursors.click,
+          onTap: onTap,
+          child: Container(
+            width: 80,
+            alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: left ? Alignment.centerLeft : Alignment.centerRight,
+                end: left ? Alignment.centerRight : Alignment.centerLeft,
+                colors: const [Color(0x80000000), Colors.transparent],
               ),
-              child: Icon(
-                left ? Icons.chevron_left : Icons.chevron_right,
-                color: Colors.white.withValues(alpha: 0.75),
-                size: 32,
-              ),
+            ),
+            child: Icon(
+              left ? Icons.chevron_left : Icons.chevron_right,
+              color: Colors.white.withValues(alpha: 0.75),
+              size: 32,
             ),
           ),
         ),

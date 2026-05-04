@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import 'src/controller/launcher_controller.dart';
 import 'src/services/download_service.dart';
@@ -17,6 +18,12 @@ import 'src/ui/launcher_app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Don't try to fetch fonts from fonts.google.com at runtime — the launcher
+  // may run offline and Windows has solid CJK fallbacks built in. Bundling
+  // the font asset later is a strict improvement, but the runtime fetch path
+  // produced visible glyph swap on cold start.
+  GoogleFonts.config.allowRuntimeFetching = false;
 
   final logger = await LogService.create();
   FlutterError.onError = (details) {

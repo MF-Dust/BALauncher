@@ -8,10 +8,13 @@ class Crc64Ecma {
 
   static const int _poly = 0xC96C5795D7870F42;
   static const int _mask = 0xFFFFFFFFFFFFFFFF;
-  static final List<int> _table = _buildTable();
+  // Uint64List avoids boxing the lookup table entries — the inner CRC loop
+  // is the hottest path during full-game hash verification (multi-GB).
+  static final Uint64List _table = _buildTable();
 
-  static List<int> _buildTable() {
-    return List<int>.generate(256, (index) {
+  static Uint64List _buildTable() {
+    final table = Uint64List(256);
+    for (var index = 0; index < 256; index++) {
       var crc = index;
       for (var bit = 0; bit < 8; bit++) {
         if ((crc & 1) == 1) {
@@ -20,8 +23,9 @@ class Crc64Ecma {
           crc = (crc >>> 1) & _mask;
         }
       }
-      return crc;
-    });
+      table[index] = crc;
+    }
+    return table;
   }
 
   static int convertBytes(Uint8List bytes, [int previous = 0]) {

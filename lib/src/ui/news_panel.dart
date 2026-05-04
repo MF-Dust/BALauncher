@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../controller/launcher_controller.dart';
+import '../models/launcher_models.dart';
 import 'launcher_theme.dart';
 
 class NewsPanel extends StatelessWidget {
@@ -103,7 +104,7 @@ class _TabBackgroundIndicator extends StatelessWidget {
     required this.selectedLabel,
   });
 
-  final List<dynamic> categories;
+  final List<NewsCategory> categories;
   final String selectedLabel;
 
   @override

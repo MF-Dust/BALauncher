@@ -549,25 +549,26 @@ class DownloadService {
     if (!Platform.isWindows) return;
     final dir = Directory(dirPath);
     if (!dir.existsSync()) return;
-    await for (final entity in dir.list(followLinks: false)) {
-      if (entity is! File || p.extension(entity.path).toLowerCase() != '.exe') {
-        continue;
-      }
-      final name = p.basename(entity.path);
-      try {
-        final result = await Process.run('tasklist', [
-          '/FO',
-          'CSV',
-          '/NH',
-          '/FI',
-          'IMAGENAME eq $name',
-        ]);
-        if (result.stdout.toString().contains(name)) {
-          await Process.run('taskkill', ['/IM', name, '/F', '/T']);
-        }
-      } catch (_) {}
+    // Only stop processes whose executable lives under the game directory.
+    // Older revisions used `taskkill /IM <name> /F /T`, which would happily
+    // terminate every same-named process anywhere on the machine — risky
+    // when the user has unrelated tools with overlapping exe names.
+    final normalized = p.normalize(dir.absolute.path);
+    final pattern = _psSingleQuote('$normalized\\*');
+    final script =
+        'Get-Process | Where-Object { \$_.Path -and \$_.Path -like $pattern } '
+        '| ForEach-Object { Stop-Process -Id \$_.Id -Force '
+        '-ErrorAction SilentlyContinue }';
+    try {
+      await Process.run('powershell', ['-NoProfile', '-Command', script]);
+    } catch (_) {
+      // Best-effort cleanup; if PowerShell is unavailable we let the
+      // subsequent file-replace step surface the locked-file error.
     }
   }
+
+  String _psSingleQuote(String value) =>
+      "'${value.replaceAll("'", "''")}'";
 }
 
 class _DownloadTracker {

@@ -8,7 +8,21 @@ const gameConfigFileName = 'game-launcher-config.json';
 const clickCodeFileName = 'clickCode';
 const launcherApiBaseUrl = 'https://api-launcher-jp.yo-star.com';
 const officialWebsiteUrl = 'https://bluearchive.jp';
-const launcherAuthSalt = 'DE7108E9B2842FD460F4777702727869';
+
+/// MD5 salt used to sign requests to the official Yostar launcher API.
+///
+/// The default value matches the salt shipped with Yostar's own desktop
+/// launcher and is therefore not secret in any meaningful sense — every
+/// reverse-engineered Yostar launcher contains it.
+///
+/// Build-time override: pass `--dart-define=LAUNCHER_AUTH_SALT=<hex>` when
+/// you want a different value (for example, for a forked CDN). The default
+/// keeps day-one builds working without any extra flags.
+const launcherAuthSalt = String.fromEnvironment(
+  'LAUNCHER_AUTH_SALT',
+  defaultValue: 'DE7108E9B2842FD460F4777702727869',
+);
+
 const originalCdnHost = 'launcher-pkg-ba-jp.yo-star.com';
 const replacementCdnHost = 'launcher-pkg-ba-jp.bluearchive.cafe';
 

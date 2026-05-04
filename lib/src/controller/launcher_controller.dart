@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../models/launcher_models.dart';
@@ -14,6 +16,7 @@ import '../services/proton_service.dart';
 import '../services/proxy_service.dart';
 import '../services/settings_store.dart';
 import '../services/update_service.dart';
+import '../strings/launcher_strings.dart';
 import '../utils/version_utils.dart';
 
 class LauncherController extends ChangeNotifier {
@@ -63,7 +66,7 @@ class LauncherController extends ChangeNotifier {
   String gameSize = '--';
   String gamePath = '';
   String freeSpace = '--';
-  String backgroundImage = '';
+  Uint8List? backgroundImageBytes;
   String statusMessage = '';
   bool initializing = true;
   bool updateConfigured = false;
@@ -89,6 +92,11 @@ class LauncherController extends ChangeNotifier {
   var _dialogId = 0;
   var _lastDownloadRepair = false;
   var _downloadPauseRequested = false;
+  // Throttle download progress notifications. The download service may emit
+  // several hundred per second across 10 parallel streams; without a throttle
+  // every chunk callback causes the entire shell to rebuild.
+  static const _downloadNotifyInterval = Duration(milliseconds: 100);
+  DateTime? _lastDownloadNotify;
 
   bool get hasGame => gameVersion.isNotEmpty;
   bool get gameUpdateAvailable =>
@@ -202,25 +210,16 @@ class LauncherController extends ChangeNotifier {
       aboutPrivacy = info.privacyPolicy;
       aboutProtocol = info.userAgreement;
       if (info.backgroundImageUrl.isNotEmpty) {
-        final cached = _settings.getCachedImage(info.backgroundImageCrc);
-        if (cached != null && cached.isNotEmpty) {
-          backgroundImage = cached;
-        } else {
-          final base64 = await _api.requestImageBase64(info.backgroundImageUrl);
-          if (base64.isNotEmpty) {
-            backgroundImage = base64;
-            if (info.backgroundImageCrc.isNotEmpty) {
-              await _settings.setCachedImage(info.backgroundImageCrc, base64);
-            }
-          }
-        }
+        await _loadBackgroundImage(info);
       }
       if (info.notice.shouldShow) {
         _queueDialog(
-          title: '公告',
+          title: LauncherStrings.noticeTitle,
           content: info.notice.content,
           style: LauncherDialogStyle.notice,
-          confirmText: info.notice.exitLauncherOpen ? '我已知晓，退出启动器' : '我已知晓',
+          confirmText: info.notice.exitLauncherOpen
+              ? LauncherStrings.noticeKnownAndExit
+              : LauncherStrings.noticeKnown,
           confirmAction: info.notice.exitLauncherOpen
               ? LauncherDialogAction.exitLauncher
               : LauncherDialogAction.none,
@@ -230,8 +229,47 @@ class LauncherController extends ChangeNotifier {
       }
     } catch (error, stackTrace) {
       await _logger?.error('client info', error, stackTrace);
-      backgroundImage = '';
+      backgroundImageBytes = null;
     }
+  }
+
+  Future<void> _loadBackgroundImage(ClientInfo info) async {
+    final crc = info.backgroundImageCrc;
+    // Disk cache hit: pull bytes directly, skip the network round-trip.
+    if (crc.isNotEmpty && _settings.backgroundCacheCrc == crc) {
+      try {
+        final file = await _backgroundCacheFile(crc);
+        if (await file.exists()) {
+          backgroundImageBytes = await file.readAsBytes();
+          return;
+        }
+      } catch (error, stackTrace) {
+        await _logger?.warn('bg cache read', '$error\n$stackTrace');
+      }
+    }
+    // Cache miss / mismatch: fetch and persist.
+    try {
+      final bytes = await _api.requestImageBytes(info.backgroundImageUrl);
+      if (bytes.isEmpty) return;
+      backgroundImageBytes = bytes;
+      if (crc.isNotEmpty) {
+        try {
+          final file = await _backgroundCacheFile(crc);
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(bytes, flush: true);
+          await _settings.setBackgroundCacheCrc(crc);
+        } catch (error, stackTrace) {
+          await _logger?.warn('bg cache write', '$error\n$stackTrace');
+        }
+      }
+    } catch (error, stackTrace) {
+      await _logger?.warn('bg fetch', '$error\n$stackTrace');
+    }
+  }
+
+  Future<File> _backgroundCacheFile(String crc) async {
+    final dir = await getApplicationSupportDirectory();
+    return File(p.join(dir.path, 'cache', 'bg-$crc.bin'));
   }
 
   Future<void> _loadGameInfoAndState() async {
@@ -322,6 +360,7 @@ class LauncherController extends ChangeNotifier {
   Future<void> startDownload({required bool repair}) async {
     if (task.active) return;
     _downloadPauseRequested = false;
+    _lastDownloadNotify = null;
     final previousGameVersion = gameVersion;
     _lastDownloadRepair = repair;
     task = const DownloadTask(state: DownloadState.loading);
@@ -384,9 +423,8 @@ class LauncherController extends ChangeNotifier {
         onDownloadProgress: (progress) {
           downloadProgress = progress;
           task = task.copyWith(lastProgress: progress.progress);
-          _settings.setDownloadTask(task);
           view = LauncherView.download;
-          notifyListeners();
+          _notifyThrottledDownloadProgress();
         },
         onInstallProgress: (progress) {
           installProgress = progress;
@@ -495,10 +533,10 @@ class LauncherController extends ChangeNotifier {
         } catch (_) {}
       case GameStartResult.damaged:
         _queueDialog(
-          title: '提示',
-          content: '游戏文件已损坏，请先尝试快速修复。',
-          confirmText: '快速修复',
-          cancelText: '取消',
+          title: LauncherStrings.tipTitle,
+          content: LauncherStrings.damagedContent,
+          confirmText: LauncherStrings.damagedConfirm,
+          cancelText: LauncherStrings.cancel,
           confirmAction: LauncherDialogAction.quickRepair,
           closeable: false,
         );
@@ -535,9 +573,9 @@ class LauncherController extends ChangeNotifier {
       gameVersion = '';
       view = LauncherView.menu;
       _queueDialog(
-        title: '提示',
-        content: '游戏已卸载。',
-        confirmText: '确认',
+        title: LauncherStrings.tipTitle,
+        content: LauncherStrings.uninstallDone,
+        confirmText: LauncherStrings.okConfirm,
         notify: false,
       );
     } else {
@@ -793,12 +831,25 @@ class LauncherController extends ChangeNotifier {
         savedTask.basis.toLowerCase() == latestGameFilePath.toLowerCase();
   }
 
+  void _notifyThrottledDownloadProgress() {
+    final now = DateTime.now();
+    final last = _lastDownloadNotify;
+    if (last != null && now.difference(last) < _downloadNotifyInterval) {
+      return;
+    }
+    _lastDownloadNotify = now;
+    // Persist the latest progress with the same cadence as the UI tick so
+    // a crash mid-download still resumes from a recent checkpoint.
+    unawaited(_settings.setDownloadTask(task));
+    notifyListeners();
+  }
+
   void _queueNeedUpdate({bool notify = true}) {
     _queueDialog(
-      title: '提示',
-      content: '启动游戏前需要先更新。',
-      confirmText: '更新',
-      cancelText: '取消',
+      title: LauncherStrings.tipTitle,
+      content: LauncherStrings.needUpdateContent,
+      confirmText: LauncherStrings.needUpdateConfirm,
+      cancelText: LauncherStrings.cancel,
       confirmAction: LauncherDialogAction.updateGame,
       cancelAction: LauncherDialogAction.exitLauncher,
       closeable: false,
@@ -808,105 +859,17 @@ class LauncherController extends ChangeNotifier {
 
   void _queueError(LauncherErrorKind kind, {bool notify = true}) {
     lastError = kind;
-    switch (kind) {
-      case LauncherErrorKind.noSpace:
-        _queueDialog(
-          title: '提示',
-          content: '磁盘空间不足，请清理目标磁盘后重试。',
-          confirmText: '确认',
-          closeable: false,
-          notify: notify,
-        );
-      case LauncherErrorKind.network:
-      case LauncherErrorKind.downloadFailed:
-        _queueDialog(
-          title: '提示',
-          content: '网络错误，请检查网络设置后重试。',
-          confirmText: '重试',
-          cancelText: '取消',
-          confirmAction: LauncherDialogAction.retryDownload,
-          closeable: false,
-          notify: notify,
-        );
-      case LauncherErrorKind.manifest:
-        _queueDialog(
-          title: '提示',
-          content: '请求游戏更新资源失败。',
-          confirmText: '重试',
-          cancelText: '取消',
-          confirmAction: LauncherDialogAction.retryDownload,
-          closeable: false,
-          notify: notify,
-        );
-      case LauncherErrorKind.noGame:
-        _queueDialog(
-          title: '提示',
-          content: '未找到游戏文件，请检查选择的路径。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.uninstallRunning:
-        _queueDialog(
-          title: '提示',
-          content: '游戏正在运行，卸载失败。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.launcherUpdateUnavailable:
-        _queueDialog(
-          title: '提示',
-          content: '暂未配置启动器更新源。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.protonUnavailable:
-        _queueDialog(
-          title: '提示',
-          content: '请先在设置中安装或选择可用的 Proton。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.protonDownloadFailed:
-        _queueDialog(
-          title: '提示',
-          content: 'Proton 下载失败，请检查网络后重试。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.protonChecksumFailed:
-        _queueDialog(
-          title: '提示',
-          content: 'Proton 校验失败，请重新下载。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.protonExtractFailed:
-        _queueDialog(
-          title: '提示',
-          content: 'Proton 安装失败，请确认系统已安装 tar 并重试。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.umuUnavailable:
-        _queueDialog(
-          title: '提示',
-          content: '未检测到 umu-run，将使用直接 Proton 启动。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.system:
-      case LauncherErrorKind.uninstallFailed:
-        _queueDialog(
-          title: '提示',
-          content: '系统错误，请检查文件权限后重试。',
-          confirmText: '确认',
-          notify: notify,
-        );
-      case LauncherErrorKind.none:
-      case LauncherErrorKind.damaged:
-      case LauncherErrorKind.updateRequired:
-        break;
-    }
+    final template = launcherErrorTemplates[kind];
+    if (template == null) return;
+    _queueDialog(
+      title: LauncherStrings.tipTitle,
+      content: template.content,
+      confirmText: template.confirmText,
+      cancelText: template.cancelText,
+      confirmAction: template.confirmAction,
+      closeable: template.closeable,
+      notify: notify,
+    );
   }
 
   void _queueDialog({

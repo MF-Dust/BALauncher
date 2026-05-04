@@ -369,7 +369,7 @@ class ProtonLaunchConfig {
 List<ProtonRelease> parseProtonReleases(ProtonProvider provider, dynamic data) {
   if (data is! List) return const [];
   return data
-      .whereType<Map>()
+      .whereType<Map<dynamic, dynamic>>()
       .map((item) => _parseProtonRelease(provider, item))
       .whereType<ProtonRelease>()
       .toList();
@@ -382,7 +382,7 @@ ProtonRelease? _parseProtonRelease(
   final assets = json['assets'];
   if (assets is! List) return null;
   final archive = assets
-      .whereType<Map>()
+      .whereType<Map<dynamic, dynamic>>()
       .where((asset) {
         final name = asset['name']?.toString().toLowerCase() ?? '';
         if (name.endsWith('.torrent')) return false;
@@ -397,7 +397,7 @@ ProtonRelease? _parseProtonRelease(
         final bestSize = (best['size'] as num?)?.toInt() ?? 0;
         return size > bestSize ? asset : best;
       });
-  final checksum = assets.whereType<Map>().firstWhere(
+  final checksum = assets.whereType<Map<dynamic, dynamic>>().firstWhere(
     (asset) =>
         (asset['name']?.toString().toLowerCase() ?? '').contains('sha512'),
     orElse: () => const {},
@@ -439,7 +439,7 @@ List<BannerItem> parseBannerItems(Map<String, dynamic>? data) {
   final list = data['operations_banner_list'];
   if (list is! List) return const [];
   return list
-      .whereType<Map>()
+      .whereType<Map<dynamic, dynamic>>()
       .map(
         (item) => BannerItem(
           title: item['banner_title']?.toString() ?? '',
@@ -458,14 +458,14 @@ List<NewsCategory> parseNewsCategories(Map<String, dynamic>? data) {
   if (newsList is Map && newsList['data'] is Map) {
     final groups = (newsList['data'] as Map)['news'];
     if (groups is List) {
-      for (final group in groups.whereType<Map>()) {
+      for (final group in groups.whereType<Map<dynamic, dynamic>>()) {
         final label = _normalizeNewsCategoryLabel(
           group['typeLabel']?.toString() ?? '',
         );
         final rows = group['rows'];
         final items = rows is List
             ? rows
-                  .whereType<Map>()
+                  .whereType<Map<dynamic, dynamic>>()
                   .map(
                     (item) => NewsItem(
                       title: item['title']?.toString() ?? '',
@@ -485,14 +485,14 @@ List<NewsCategory> parseNewsCategories(Map<String, dynamic>? data) {
 
   final notices = data['notice_list'];
   if (result.isEmpty && notices is List) {
-    for (final group in notices.whereType<Map>()) {
+    for (final group in notices.whereType<Map<dynamic, dynamic>>()) {
       final label = _normalizeNewsCategoryLabel(
         group['notice_type']?.toString() ?? '',
       );
       final rows = group['notice_detail_list'];
       final items = rows is List
           ? rows
-                .whereType<Map>()
+                .whereType<Map<dynamic, dynamic>>()
                 .map(
                   (item) => NewsItem(
                     title: item['notice_title']?.toString() ?? '',
@@ -525,7 +525,7 @@ MediaInfo parseMediaInfo(Map<String, dynamic>? data) {
   final list = data['social_media_resource_list'];
   final links = list is List
       ? list
-            .whereType<Map>()
+            .whereType<Map<dynamic, dynamic>>()
             .map(
               (item) => SocialLink(
                 channel: item['social_media_channel']?.toString() ?? '',
@@ -659,7 +659,7 @@ class GameManifest {
       source: json['source']?.toString() ?? '',
       vc: json['vc']?.toString(),
       files: files
-          .whereType<Map>()
+          .whereType<Map<dynamic, dynamic>>()
           .map((item) => ManifestFile.fromJson(Map<String, dynamic>.from(item)))
           .where((item) => item.path.isNotEmpty)
           .toList(),

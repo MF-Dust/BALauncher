@@ -16,12 +16,23 @@ class SettingsStore {
   static const _protonLocalPathKey = 'proton-local-path';
   static const _protonPrefixPathKey = 'proton-prefix-path';
   static const _reduceEffectsKey = 'reduce-effects';
-  static const _imageCachePrefix = 'image-cache:';
+  static const _backgroundCacheCrcKey = 'bg-cache-crc';
+
+  // Legacy: previously stored entire base64 image blobs. Cleaned up below
+  // so registry / shared_preferences doesn't keep multi-MB strings.
+  static const _legacyImageCachePrefix = 'image-cache:';
 
   final SharedPreferences _prefs;
 
   static Future<SettingsStore> create() async {
-    return SettingsStore(await SharedPreferences.getInstance());
+    final prefs = await SharedPreferences.getInstance();
+    // Best-effort migration of legacy base64 image blobs.
+    for (final key in prefs.getKeys().toList()) {
+      if (key.startsWith(_legacyImageCachePrefix)) {
+        await prefs.remove(key);
+      }
+    }
+    return SettingsStore(prefs);
   }
 
   String get downloadPath => _prefs.getString(_downloadPathKey) ?? '';
@@ -54,7 +65,8 @@ class SettingsStore {
       _prefs.setString(_cdnSourceKey, value.name);
 
   bool get reduceEffects => _prefs.getBool(_reduceEffectsKey) ?? false;
-  Future<void> setReduceEffects(bool value) => _prefs.setBool(_reduceEffectsKey, value);
+  Future<void> setReduceEffects(bool value) =>
+      _prefs.setBool(_reduceEffectsKey, value);
 
   String get protonSelectedId => _prefs.getString(_protonSelectedKey) ?? '';
   Future<void> setProtonSelectedId(String value) =>
@@ -86,10 +98,11 @@ class SettingsStore {
 
   Future<void> clearDownloadTask() => _prefs.remove(_downloadTaskKey);
 
-  String? getCachedImage(String key) =>
-      _prefs.getString('$_imageCachePrefix$key');
-
-  Future<void> setCachedImage(String key, String value) {
-    return _prefs.setString('$_imageCachePrefix$key', value);
-  }
+  /// CRC of the most-recently downloaded background image. The bytes
+  /// themselves live on disk under `<appSupport>/cache/bg-<crc>.bin` —
+  /// SharedPreferences only retains the key.
+  String get backgroundCacheCrc =>
+      _prefs.getString(_backgroundCacheCrcKey) ?? '';
+  Future<void> setBackgroundCacheCrc(String crc) =>
+      _prefs.setString(_backgroundCacheCrcKey, crc);
 }

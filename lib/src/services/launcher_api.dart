@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -34,11 +35,14 @@ class LauncherApi {
             handler.next(options);
             return;
           }
-          final info = await PackageInfo.fromPlatform();
+          // PackageInfo.fromPlatform() is internally cached, but doing the
+          // await on every signed request burns 5-10 ms and the version
+          // doesn't change at runtime — read it once.
+          _cachedVersion ??= (await PackageInfo.fromPlatform()).version;
           final data = options.data == null ? '' : jsonEncode(options.data);
           options.headers['Authorization'] = launcherAuthorization(
             data: data,
-            version: info.version,
+            version: _cachedVersion!,
           );
           handler.next(options);
         },
@@ -49,33 +53,38 @@ class LauncherApi {
   final ProxyService _proxyService;
   final Dio _dio;
   CdnSource _cdnSource = CdnSource.localized;
+  String? _cachedVersion;
 
   Future<GameInfo> requestGameInfo() async {
-    final response = await _dio.get('/api/launcher/game/config');
+    final response = await _dio.get<dynamic>('/api/launcher/game/config');
     return GameInfo.fromJson(_payload(response.data));
   }
 
   Future<ClientInfo> requestClientInfo() async {
-    final response = await _dio.get('/api/launcher/base/config');
+    final response = await _dio.get<dynamic>('/api/launcher/base/config');
     return ClientInfo.fromJson(_payload(response.data));
   }
 
   Future<Map<String, dynamic>> requestBannerAndNews() async {
-    final response = await _dio.get('/api/launcher/operations/resource');
+    final response = await _dio.get<dynamic>('/api/launcher/operations/resource');
     return _payload(response.data);
   }
 
   Future<Map<String, dynamic>> requestMedia() async {
-    final response = await _dio.get('/api/launcher/social/media/resource');
+    final response = await _dio.get<dynamic>('/api/launcher/social/media/resource');
     return _payload(response.data);
   }
 
   Future<CdnInfo> requestDomain() async {
-    final response = await _dio.get('/api/launcher/advanced/game/download/cdn');
-    final replaced =
-        jsonDecode(_replaceCdn(jsonEncode(_payload(response.data))))
-            as Map<String, dynamic>;
-    return CdnInfo.fromJson(replaced);
+    final response = await _dio.get<dynamic>('/api/launcher/advanced/game/download/cdn');
+    final payload = _payload(response.data);
+    // Targeted host rewrite: only swap the host on the two known CDN fields,
+    // never touch the rest of the payload — `replaceAll` on a JSON string can
+    // match the original host inside unrelated URLs.
+    return CdnInfo(
+      primary: _rewriteHost(payload['primary_cdn']?.toString() ?? ''),
+      backup: _rewriteHost(payload['back_up_cdn']?.toString() ?? ''),
+    );
   }
 
   Future<String> requestManifestUrl({
@@ -85,21 +94,21 @@ class LauncherApi {
     final encoded = Uri.encodeFull(
       '/api/launcher/game/config/json?version=$version&file_path=$path',
     );
-    final response = await _dio.get(encoded);
+    final response = await _dio.get<dynamic>(encoded);
     final url = _payload(response.data)['url']?.toString() ?? '';
     if (url.isEmpty) return '';
-    return '${_replaceCdn(url)}?nocache=${DateTime.now().millisecondsSinceEpoch}';
+    return '${_rewriteHost(url)}?nocache=${DateTime.now().millisecondsSinceEpoch}';
   }
 
   Future<Map<String, dynamic>> requestManifest(String url) async {
-    final response = await _dio.get(
+    final response = await _dio.get<dynamic>(
       url,
       options: Options(extra: {'download': true}),
     );
     return Map<String, dynamic>.from(response.data as Map);
   }
 
-  Future<String> requestImageBase64(String url) async {
+  Future<Uint8List> requestImageBytes(String url) async {
     final response = await _dio.get<List<int>>(
       url,
       options: Options(
@@ -107,8 +116,7 @@ class LauncherApi {
         extra: {'download': true},
       ),
     );
-    final contentType = response.headers.value('content-type') ?? 'image/png';
-    return 'data:$contentType;base64,${base64Encode(response.data ?? const [])}';
+    return Uint8List.fromList(response.data ?? const []);
   }
 
   Dio get downloadClient => _dio;
@@ -127,10 +135,12 @@ class LauncherApi {
     return <String, dynamic>{};
   }
 
-  String _replaceCdn(String value) {
-    if (_cdnSource == CdnSource.original) {
+  String _rewriteHost(String value) {
+    if (_cdnSource == CdnSource.original || value.isEmpty) {
       return value;
     }
-    return value.replaceAll(originalCdnHost, replacementCdnHost);
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.host != originalCdnHost) return value;
+    return uri.replace(host: replacementCdnHost).toString();
   }
 }

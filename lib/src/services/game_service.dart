@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
@@ -348,14 +349,22 @@ class GameService {
     }
   }
 
-  String _powershellEncodedCommand(String script) {
-    final bytes = <int>[];
-    for (final unit in script.codeUnits) {
-      bytes
-        ..add(unit & 0xff)
-        ..add(unit >> 8);
+  Uint8List _powershellEncodedCommandBytes(String script) {
+    // PowerShell -EncodedCommand expects base64 of UTF-16-LE bytes.
+    // String.codeUnits yields the UTF-16 code units (including surrogate
+    // pairs for chars above U+FFFF), each in [0, 0xFFFF]; we just emit
+    // little-endian bytes for each unit.
+    final bytes = Uint8List(script.codeUnits.length * 2);
+    for (var i = 0; i < script.codeUnits.length; i++) {
+      final unit = script.codeUnits[i];
+      bytes[i * 2] = unit & 0xff;
+      bytes[i * 2 + 1] = (unit >> 8) & 0xff;
     }
-    return base64Encode(bytes);
+    return bytes;
+  }
+
+  String _powershellEncodedCommand(String script) {
+    return base64Encode(_powershellEncodedCommandBytes(script));
   }
 
   String _psQuote(String value) => "'${value.replaceAll("'", "''")}'";

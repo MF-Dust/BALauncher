@@ -16,8 +16,10 @@ class ProxyService {
     _timer?.cancel();
     if (mode == ProxyMode.system) {
       await refreshSystemProxy();
+      // 30s is plenty for catching system proxy edits; 5s was forking reg.exe
+      // 12 times per minute for a value that rarely changes.
       _timer = Timer.periodic(
-        const Duration(seconds: 5),
+        const Duration(seconds: 30),
         (_) => refreshSystemProxy(),
       );
     } else {
